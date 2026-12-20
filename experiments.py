@@ -10,6 +10,7 @@ CATALOG = {
                            params=dict(ns=[2, 3, 4, 5, 6], layers=6, samples=40, cost="global"), tests="exponential_decay"),
     "vqe": dict(desc="VQE with a hardware-efficient ansatz on the transverse-field Ising chain; energy vs optimisation step", params=dict(n=3, layers=2, steps=60, g=1.0), tests="converges"),
     "grover_vs_classical": dict(desc="Quantum advantage in query count: Grover search vs the best classical unstructured search, measured for 2 to 8 qubits (database size N=2^n)", params=dict(nmax=8, trials=400), tests="quadratic_speedup"),
+    "mps_baseline": dict(desc="Classical-baseline gatekeeper: can a matrix-product-state (tensor-network) simulator with a capped bond dimension reproduce a hardware-efficient circuit? Fidelity vs circuit depth for several bond dimensions, plus a 40-qubit GHZ memory comparison", params=dict(qubits=12, depths=[1, 2, 4, 6, 8], chis=[2, 4, 8, 16, 32], seed=7), tests="classical_baseline"),
     "state_memory": dict(desc="Why classical simulation cannot keep up: memory needed to store an n-qubit state exactly vs the n qubits themselves (analytic)", params=dict(nmax=50), tests="exponential_memory"),
     "simulation_cost": dict(desc="Measured run time of exact classical simulation of a fixed-depth circuit as qubits grow, with the doubling factor per added qubit", params=dict(nmin=8, nmax=20, layers=4), tests="exponential_time"),
     "noise_sweep": dict(desc="GHZ-state fidelity vs per-gate depolarizing noise", params=dict(n=3, noises=[0, 0.005, 0.01, 0.02, 0.05]), tests="degrades"),
@@ -133,7 +134,29 @@ def simulation_cost(nmin=8, nmax=20, layers=4, **_):
                 summary=dict(time_growth_per_added_qubit=round(rate, 2), ms_at_nmax=round(ms[-1], 1), extrapolated_hours_at_30_qubits=round(ms[-1] * rate ** (30 - ns[-1]) / 3.6e6, 1) if ns[-1] < 30 else None, note="measured on this machine with a numpy statevector; cost multiplies by the factor above for every added qubit (memory exactly doubles), so classical simulation is exponential while a quantum device needs one more qubit"),
                 xlabel="qubits n", ylabel="milliseconds")
 
-RUN = dict(trainability_depth=trainability_depth, grover_vs_classical=grover_vs_classical, state_memory=state_memory, simulation_cost=simulation_cost, grover_curve=grover_curve, barren_plateau=barren_plateau, vqe=vqe, noise_sweep=noise_sweep)
+def mps_baseline(qubits=12, depths=(1, 2, 4, 6, 8), chis=(2, 4, 8, 16, 32), seed=7, **_):
+    """Honest baseline: random-angle hardware-efficient circuits (RY, RZ + CZ ladder) simulated exactly and with a bond-dimension-capped MPS."""
+    import mps as M
+    if type(qubits) is not int or not 4 <= qubits <= 14: raise ValueError("qubits must be an integer from 4 to 14")
+    if not isinstance(depths, (list, tuple)) or not 1 <= len(depths) <= 8 or any(type(d) is not int or not 1 <= d <= 12 for d in depths): raise ValueError("depths must be 1..8 integers from 1 to 12")
+    if not isinstance(chis, (list, tuple)) or not 1 <= len(chis) <= 6 or any(type(c) is not int or not 1 <= c <= 64 for c in chis): raise ValueError("chis must be 1..6 integers from 1 to 64")
+    rng = np.random.default_rng(int(seed)); depths = sorted(set(depths)); chis = sorted(set(chis)); series = {c: [] for c in chis}; need = []
+    for d in depths:
+        circ = A.vqc(qubits, d, rng.uniform(0, 2 * math.pi, A.n_params(qubits, d))); psi = M.dense(circ); first = None
+        for c in chis:
+            f = float(abs(np.vdot(psi, M.MPS(qubits, c).run(circ).to_vector())) ** 2); series[c].append(f)
+            if first is None and f >= .99: first = c
+        need.append(first)
+    ghz = {"n": 40, "gates": [{"g": "h", "q": [0]}] + [{"g": "cx", "q": [i, i + 1]} for i in range(39)]}; g = M.classical_check(ghz, 4)
+    hardest = max((x for x in need if x is not None), default=None)
+    return dict(series=[dict(name=f"MPS chi={c}", x=depths, y=series[c]) for c in chis],
+                summary=dict(qubits=qubits, bond_dimension_needed_per_depth="; ".join(f"depth {d}: chi {x if x else '>' + str(chis[-1])}" for d, x in zip(depths, need)), chi_cap_tested=chis[-1], fidelity_threshold=.99,
+                             verdict=("a bond dimension of at most %d reproduces every tested depth, so these circuits give no evidence of a quantum advantage" % hardest) if None not in need and hardest is not None else "at the deepest circuits the capped MPS fails: entanglement outgrows the classical budget, so a classical shortcut is not available at these bond dimensions",
+                             ghz40_comparison="40-qubit GHZ: MPS needs %.1f KB (bond dimension %d); an exact statevector needs %.0f TiB" % (g["mps_bytes"] / 1e3, g["max_bond_used"], g["statevector_bytes"] / 2 ** 40), ghz40_mps_bytes=g["mps_bytes"], ghz40_statevector_bytes=g["statevector_bytes"],
+                             note="exact reference is a dense statevector; fidelity = |<exact|MPS>|^2. Random-angle hardware-efficient circuits only: MPS cost depends on the circuit family, so this is a baseline check, not a general proof"),
+                xlabel="circuit layers (depth)", ylabel="fidelity to the exact state")
+
+RUN = dict(mps_baseline=mps_baseline, trainability_depth=trainability_depth, grover_vs_classical=grover_vs_classical, state_memory=state_memory, simulation_cost=simulation_cost, grover_curve=grover_curve, barren_plateau=barren_plateau, vqe=vqe, noise_sweep=noise_sweep)
 
 def run(kind, params=None):
     if kind not in RUN: raise ValueError(f"unknown experiment '{kind}'. choose from {list(RUN)}")
@@ -149,5 +172,5 @@ def run(kind, params=None):
     if kind == "simulation_cost" and p["nmin"] >= p["nmax"]: raise ValueError("nmin must be less than nmax")
     if kind == "vqe" and p["n"] * p["layers"] * p["steps"] > 3000: raise ValueError("VQE budget exceeded: n × layers × steps must be at most 3000")
     out = RUN[kind](**p); out.update(kind=kind, params=p)
-    out.setdefault("seed", {"barren_plateau": 1, "vqe": 3, "noise_sweep": 5, "grover_vs_classical": 11, "simulation_cost": 5}.get(kind))
+    out.setdefault("seed", {"barren_plateau": 1, "vqe": 3, "noise_sweep": 5, "grover_vs_classical": 11, "simulation_cost": 5, "mps_baseline": 7}.get(kind))
     return out

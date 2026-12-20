@@ -57,5 +57,37 @@ def tour(c):
 @scene
 def revauto(c):
     c.at(.4); c.click(".nav[data-v=rev]"); c.at(1.6); c.page.evaluate("REV.lib='auto';renderRev()"); c.at(3.2); c.page.evaluate("revSample('real')"); c.at(19)
+
+# ---- showcase scenes (communication simulator) ----
+SC1 = "Metro fibre link, 40 km, 3% noise, an eavesdropper on half the photons"
+@scene
+def comm1(c):
+    c.at(.5); c.page.evaluate("newChat()"); c.at(.9); c.type("#q-home", "/communicate", 70); c.at(3.0); c.page.keyboard.press("Enter")
+    c.at(5.0); c.type("#q-home", SC1, 48); c.at(10.5); c.page.keyboard.press("Enter")
+    c.at(24)
+    c.page.evaluate("document.querySelector('#pscroll')&&document.querySelector('#pscroll').scrollTo({top:0})")
+@scene
+def comm2(c):
+    c.at(.4); c.page.evaluate("newChat()"); c.type("#q-home", "/communicate Metro fibre link, 40 km, 3% noise, an eavesdropper on half the photons", 8); c.page.keyboard.press("Enter"); c.at(6)
+    for k, t in (("charts", 7.5), ("explain", 13), ("data", 18), ("sim", 22)):
+        c.click(f"#cp-tabs button[data-pc={k}]"); c.at(t)
+@scene
+def comm3(c):
+    c.at(.4); c.page.evaluate("show('comm')"); c.at(1.2)
+    for i, (proto, sc, eve) in enumerate([("bb84", "hospital", 0), ("b92", "data-center", 0), ("e91", "space", 0), ("qrng", "lab", 0), ("network", "metro-fiber", 0)]):
+        c.page.evaluate(f"(()=>{{const s=document.getElementById('comm-scenario');s.value='{sc}';s.dispatchEvent(new Event('change'));const p=document.getElementById('comm-protocol');p.value='{proto}';p.dispatchEvent(new Event('change'));runConfiguredCommunication()}})()")
+        c.at(2.2 + i * 6.4); c.page.evaluate("(document.querySelector('.q3-view')||document.getElementById('comm-tabs')).scrollIntoView({behavior:'smooth',block:'center'})")
+        c.at(1.2 + (i + 1) * 6.4)
+@scene
+def comm4(c):
+    c.at(.4); c.page.evaluate("show('comm')"); c.at(1)
+    c.page.evaluate("(()=>{const s=document.getElementById('comm-scenario');s.value='living-room';s.dispatchEvent(new Event('change'));document.getElementById('comm-protocol').value='bb84';document.getElementById('comm-transmissions').value=4000;document.getElementById('comm-noise').value=0;document.getElementById('comm-noise').dispatchEvent(new Event('input'));document.getElementById('comm-eve').value=0;document.getElementById('comm-message').value='Patient records are ready for transfer.';runConfiguredCommunication()})()")
+    c.at(5.5); c.click("#comm-tabs button >> text=Results"); c.at(7)
+    c.page.evaluate("(()=>{const e=[...document.querySelectorAll('#comm-run-result *')].find(x=>x.children.length==0&&/^Key use/.test(x.textContent));(e||document.getElementById('comm-run-result')).scrollIntoView({behavior:'smooth',block:'center'})})()"); c.at(14)
+@scene
+def comm5(c):
+    c.at(.6); c.page.evaluate("newChat()"); c.click("#qpet-launch"); c.at(2.2)
+    c.page.evaluate("qpetRun('comm','Metro fibre link, 40 km, 3% noise, an eavesdropper on half the photons')"); c.at(12)
+
 if __name__ == "__main__":
-    n = sys.argv[1]; rec(n, float(sys.argv[2]) if len(sys.argv) > 2 else 30, SCENES[n])
+    n = sys.argv[1]; rec(n, float(sys.argv[2]) if len(sys.argv) > 2 else 30, SCENES[n], url="http://localhost:8000/app")

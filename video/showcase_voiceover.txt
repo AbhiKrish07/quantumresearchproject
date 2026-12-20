@@ -1,0 +1,34 @@
+QUBIT RESEARCH: VOICE-OVER (about 75 seconds, ~210 words, calm and confident pace)
+Record each line as its own take. Scene names in brackets are not read aloud.
+
+[1 Hook, 0:00 to 0:07]
+1. Quantum research is slow.
+2. Papers pile up, simulators live in separate tools, and big claims go unchecked.
+
+[2 Ask and sources, 0:07 to 0:18]
+3. Meet Qubit Research, an agentic assistant built for quantum research.
+4. Ask a question in plain language. It plans the search, reads real papers, and writes an answer with citations you can click.
+5. Every claim is tied to a source, so you can see where it came from.
+
+[3 Simulator and Qiskit, 0:18 to 0:29]
+6. Need to test an idea? Build a circuit by dragging gates, add noise, and inspect every state.
+7. Or write real Qiskit and run it.
+8. The app then tells you honestly whether quantum gives any advantage over a classical method.
+
+[4 Communication simulator, 0:29 to 0:53]
+9. Now the part we built for secure communication. Type slash communicate, then describe any scenario in your own words.
+10. A fibre link across a city, a hospital, a data centre, or a satellite in orbit.
+11. The agent runs the physics and shows it in 3D: Alice, Bob, and an eavesdropper on the line.
+12. You can see where every photon is lost, and why.
+13. Errors from noise and errors from an attack look similar, so the app separates them statistically, and aborts the key when the error rate is too high.
+14. Compare BB84, B92 and E91, check a quantum random number generator with standard randomness tests, and route keys across a network of trusted nodes.
+15. When the key survives, it encrypts a real message. Bob decrypts it with his own key, and a tampered message is rejected.
+
+[5 Review, Library, Reports, Evidence, 0:53 to 1:07]
+16. Nothing is a black box. Every run is saved with its settings, random seed and checksums.
+17. Review checks the claims, the library keeps your work, and reports package the raw data and figures, so anyone can reproduce the result.
+18. A built-in benchmark keeps the assistant honest, and a small companion summarises each result in a sentence.
+
+[6 End card, 1:07 to 1:15]
+19. This is a simulation, and we say so everywhere, with every assumption written down.
+20. Qubit Research. Ask. Simulate. Prove it.

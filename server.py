@@ -502,6 +502,13 @@ def retry_job(jid: str, request: Request):
     if old["status"] not in ("failed", "cancelled"): return JSONResponse({"error": "only failed or cancelled jobs can be retried"}, 409)
     return create_job(JobReq(kind=old["kind"], prompt=old["prompt"]), request)
 
+def _baseline(c):
+    try:
+        import mps
+        return mps.baseline_verdict(c)
+    except Exception as e:
+        return dict(available=False, reason=str(e)[:120])
+
 class SimReq(BaseModel):
     circuit: dict; shots: int = Field(default=1024, ge=1, le=20000); noise: float = Field(default=0.0, ge=0, le=0.5); readout: float = Field(default=0.0, ge=0, le=0.5); seed: int = Field(default=17, ge=0, le=2**32-1); transpile: bool = False; step: Optional[int] = None
     noise_mode: Literal["preview", "independent"] = "preview"
@@ -516,7 +523,7 @@ def simulate(r: SimReq):
                 sampling={"method": "pauli_trajectories" if r.noise else "ideal_statevector", "noise_trajectories": trajectories if r.noise else 0, "independent_shots": not r.noise or trajectories == r.shots, "state_display": "ideal, before noise", "noise_model": "independent per-qubit random X/Y/Z error after each gate; each has probability noise/3"},
                 probs={format(i, f"0{n}b"): float(abs(a) ** 2) for i, a in enumerate(psi) if abs(a) > 1e-4},
                 amplitudes={format(i, f"0{n}b"): [float(a.real), float(a.imag)] for i, a in enumerate(psi) if abs(a) > 1e-4},
-                bloch=sim.bloch(psi, n), entropy=sim.entropy_per_qubit(sim.bloch(psi, n)), stats=sim.stats(c), qasm=to_qasm(c))
+                bloch=sim.bloch(psi, n), entropy=sim.entropy_per_qubit(sim.bloch(psi, n)), stats=sim.stats(c), qasm=to_qasm(c), baseline=_baseline(c))
 
 @app.get("/api/experiments")
 def exp_catalog(): return {k: dict(desc=v["desc"], params=v["params"]) for k, v in experiments.CATALOG.items()}
