@@ -15,6 +15,6 @@ COPY . .
 # runs/ holds the SQLite database and saved runs: mount a volume at /app/runs. One process only (SQLite).
 RUN groupadd --gid 10001 qra && useradd --uid 10001 --gid 10001 --no-create-home qra \
  && mkdir -p /app/runs /app/.cache && chown -R qra:qra /app/runs /app/.cache
-USER qra
+# Starts as root only to chown the mounted volume, then drops to the unprivileged qra user (see scripts/entrypoint.py).
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn server:app --no-access-log --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["python", "scripts/entrypoint.py"]
