@@ -24,12 +24,13 @@ import mcp_server, qkd_theory, notes_export, noise_import
 import time, logging, collections, hmac, secrets, hashlib
 from fastapi import Request
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); log = logging.getLogger("qra")
+for _noisy in ("httpx", "httpcore"): logging.getLogger(_noisy).setLevel(logging.WARNING)   # request URLs can carry API keys (e.g. OpenAlex api_key=)
 ops.init_sentry(); ops.start_backup_thread(db.PATH, os.path.join(os.path.dirname(db.PATH), 'backups'))
 def _warm_local_model():
     """Load the bundled model in the background at start-up so the first user request does not pay the ~15 s load."""
     try:
         import local_llm
-        if os.getenv("QRA_LOCAL", "1") != "0" and local_llm.status()["ready"]: local_llm._load()
+        if os.getenv("QRA_LOCAL", "1") != "0" and (os.getenv("QRA_LOCAL_LLM") == "1" or os.getenv("QRA_LOCAL_PLANNER") == "1") and local_llm.status()["ready"]: local_llm._load()   # opt-in: the ~1 GB model exceeded a 1 GB container
     except Exception as e: logging.getLogger("qra").warning("bundled model warm-up failed: %s", e)
 app = FastAPI(); router = Router(); threading.Thread(target=_warm_local_model, daemon=True).start(); HERE = os.path.dirname(os.path.abspath(__file__)); DOCS = {}
 
@@ -1348,7 +1349,7 @@ async def email_inbound(request: Request):
 # ====================================================================== metrics and ops
 @app.get("/metrics")
 def metrics(request: Request):
-    tok = "" if beta_security.enabled() else os.getenv("QRA_METRICS_TOKEN", "")
+    tok = "" if beta_security.enabled() else (os.getenv("QRA_OPS_TOKEN") or os.getenv("QRA_METRICS_TOKEN", ""))
     if tok and not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + tok): return PlainTextResponse("unauthorized", 401)
     cap = router.capability(); extra = {"qra_engine_tier": {"hosted": 2, "local": 1, "offline": 0}[cap["tier"]], "qra_runs_saved": len(store.listing(1000))}
     bdir = os.path.join(os.path.dirname(db.PATH), "backups"); files = sorted(glob.glob(os.path.join(bdir, "app-*.db")))
@@ -1358,7 +1359,10 @@ def metrics(request: Request):
     extra["qra_backup_count"] = len(files); extra["qra_last_backup_age_seconds"] = int(time.time() - os.path.getmtime(files[-1])) if files else -1
     return PlainTextResponse(ops.METRICS.render(extra), media_type="text/plain; version=0.0.4")
 @app.get("/api/ops/backups")
-def backups(): return dict(backups=ops.list_backups(os.path.join(os.path.dirname(db.PATH), "backups")), every_hours=float(os.getenv("QRA_BACKUP_HOURS", "24")))
+def backups(request: Request):
+    if not beta_security.ops_allowed(request):
+        return JSONResponse({"error": "Unauthorized"}, 401)
+    return dict(backups=ops.list_backups(os.path.join(os.path.dirname(db.PATH), "backups")), every_hours=float(os.getenv("QRA_BACKUP_HOURS", "24")))
 
 
 # ====================================================================== MCP, notes export, QKD theory, calibration import
