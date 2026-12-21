@@ -1,3 +1,4 @@
+import os
 import unittest, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import experiments, mathcheck, db
@@ -102,4 +103,4 @@ class Retrieval(unittest.TestCase):
 
     def test_iqm_listing_and_job_decode(self):
         import backends
-        ids = {b["id"]: b for b in backends.available()}; self.assertIn("iqm", ids); self.assertNotIn("ibm", ids)
+        ids = {b["id"]: b for b in backends.available()}; self.assertIn("iqm", ids); self.assertFalse(ids["ibm"]["ok"] and not os.getenv("IBM_QUANTUM_TOKEN"))   # IBM is listed, but never reported usable without a token

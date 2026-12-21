@@ -15,11 +15,19 @@ import communication_benchmarks
 from reproduce import run_reproduce
 import optimizer, store, tasks, concepts, db, llm
 import jobs
+import citations, circuit_import, qkd_export, integrations, ops
 
 import time, logging, collections, hmac, secrets, hashlib
 from fastapi import Request
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s"); log = logging.getLogger("qra")
-app = FastAPI(); router = Router(); HERE = os.path.dirname(os.path.abspath(__file__)); DOCS = {}
+ops.init_sentry(); ops.start_backup_thread(db.PATH, os.path.join(os.path.dirname(db.PATH), 'backups'))
+def _warm_local_model():
+    """Load the bundled model in the background at start-up so the first user request does not pay the ~15 s load."""
+    try:
+        import local_llm
+        if os.getenv("QRA_LOCAL", "1") != "0" and local_llm.status()["ready"]: local_llm._load()
+    except Exception as e: logging.getLogger("qra").warning("bundled model warm-up failed: %s", e)
+app = FastAPI(); router = Router(); threading.Thread(target=_warm_local_model, daemon=True).start(); HERE = os.path.dirname(os.path.abspath(__file__)); DOCS = {}
 
 # ---- production guard rails -------------------------------------------------------------
 ACCESS_KEY = os.getenv("QRA_ACCESS_KEY", "")                 # optional: require X-Access-Key (or ?key=) on /api/*
@@ -48,7 +56,10 @@ async def guard(request: Request, call_next):
         if limited or (p in HEAVY_PATHS and _limited(ip, "heavy", HEAVY)): return JSONResponse({"error": "rate limit: slow down and retry in a minute"}, 429, headers={"Retry-After": "30"})
         q = request.query_params.get("q") or request.query_params.get("target") or ""
         if len(q) > MAX_Q: return JSONResponse({"error": f"input too long (max {MAX_Q} characters)"}, 413)
-    resp = await call_next(request)
+    try: resp = await call_next(request)
+    except Exception:
+        ops.METRICS.observe(ops.route_label(p), 500, time.time() - t0); raise
+    ops.METRICS.observe(ops.route_label(p), resp.status_code, time.time() - t0)
     if new_guest: resp.set_cookie("qr_guest", new_guest, max_age=365 * 86400, httponly=True, samesite="lax")
     if p.startswith("/static/") or p in ("/", "/app", "/classic"): resp.headers["Cache-Control"] = "no-cache"      # always revalidate: edits show up without a hard refresh
     resp.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com data:; img-src 'self' data:"})
@@ -134,8 +145,9 @@ def replay_save(k, ev):
 @app.get("/api/health")
 def health():
     ready = router.status() if hasattr(router, "status") else {}
-    available = any(row.get("ok") and not row.get("model", "").startswith("mock:") for rows in ready.values() for row in rows)
-    return dict(ok=True, engines_ready=available, runs_saved=len(store.listing(500)), guard=dict(access_key=bool(ACCESS_KEY), rate_per_min=RATE))
+    available = any(row.get("ok") and not row.get("model", "").startswith(("mock:", "offline:")) for rows in ready.values() for row in rows)
+    cap = router.capability() if hasattr(router, "capability") else {}
+    return dict(ok=True, engines_ready=available, capability=cap, runs_saved=len(store.listing(500)), guard=dict(access_key=bool(ACCESS_KEY), rate_per_min=RATE))
 
 HIDE = {"model", "models"}
 def clean(o):
@@ -690,7 +702,21 @@ def hw_run(r: HwReq):
         if not next(b for b in backends.available() if b["id"] == "iqm")["ok"]: return JSONResponse({"error": "IQM backend not configured (IQM_API_KEY and qiskit-iqm)."}, 400)
         try: return backends.submit_iqm(r.circuit, r.shots)
         except Exception as e: return JSONResponse({"error": f"{type(e).__name__}: {e}"}, 500)
+    if r.backend in ("ibm", "braket"):
+        name = "IBM Quantum" if r.backend == "ibm" else "AWS Braket"
+        if not r.confirm: return JSONResponse({"error": f"Real hardware submits your circuit to {name} under your account and may incur charges. Resend with confirm=true."}, 400)
+        if not next(b for b in backends.available() if b["id"] == r.backend)["ok"]: return JSONResponse({"error": f"{name} backend is not configured."}, 400)
+        try: return (backends.submit_ibm if r.backend == "ibm" else backends.submit_braket)(r.circuit, r.shots)
+        except Exception as e: return JSONResponse({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 500)
     return JSONResponse({"error": "unknown backend"}, 400)
+class CompareReq(BaseModel):
+    circuit: dict; counts: dict
+@app.post("/api/hardware/compare")
+def hw_compare(r: CompareReq):
+    errs = sim.validate(r.circuit)
+    if errs: return JSONResponse({"errors": errs}, 400)
+    try: return backends.compare_with_simulation(r.circuit, r.counts)
+    except Exception as e: return JSONResponse({"error": str(e)[:200]}, 400)
 @app.get("/api/hardware/job/{jid}")
 def hw_job(jid: str): return backends.job_status(jid)
 
@@ -797,3 +823,145 @@ def workspace_app():
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 @app.get("/")
 def index(): return FileResponse(os.path.join(HERE, "ui", "landing.html"))
+
+
+# ====================================================================== citations (BibTeX / RIS / CSL-JSON, Zotero, cross-index verification)
+def _sources_of(payload):
+    evs = payload if isinstance(payload, list) else [payload]
+    for e in reversed(evs):
+        if isinstance(e, dict) and isinstance(e.get("sources"), list) and e["sources"]: return e["sources"]
+    return []
+class CiteReq(BaseModel):
+    sources: Optional[List[dict]] = None; run_id: Optional[str] = None; format: str = "bibtex"
+def _resolve_sources(r, request):
+    if r.sources: return r.sources[:300]
+    rec = store.get(r.run_id, request.state.owner) if r.run_id else None
+    return _sources_of(rec["payload"]) if rec else []
+@app.post("/api/citations/export")
+def cite_export(r: CiteReq, request: Request):
+    src = _resolve_sources(r, request)
+    if not src: return JSONResponse({"error": "no sources: pass `sources` or a `run_id` you own"}, 400)
+    try: text, mime, name = citations.export(src, r.format)
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    from fastapi.responses import Response
+    return Response(text, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+class CiteImportReq(BaseModel):
+    text: str = Field(max_length=5_000_000)
+@app.post("/api/citations/import")
+def cite_import(r: CiteImportReq):
+    try: items = citations.parse_any(r.text)
+    except Exception as e: return JSONResponse({"error": f"could not read that file: {str(e)[:120]}"}, 400)
+    return dict(count=len(items), items=items[:500])
+class ZoteroReq(BaseModel):
+    user_id: str; api_key: str; collection: Optional[str] = None; kind: str = "users"
+@app.post("/api/zotero/import")
+def zotero_import(r: ZoteroReq):
+    try: items = citations.zotero_fetch(r.user_id, r.api_key, r.collection, kind=r.kind)
+    except PermissionError as e: return JSONResponse({"error": str(e)}, 403)
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    except Exception as e: return JSONResponse({"error": f"Zotero request failed ({type(e).__name__})"}, 502)
+    return dict(count=len(items), items=items)
+@app.post("/api/citations/verify")
+def cite_verify(r: CiteReq, request: Request):
+    src = _resolve_sources(r, request)
+    if not src: return JSONResponse({"error": "no sources: pass `sources` or a `run_id` you own"}, 400)
+    return citations.verify(src)
+
+# ====================================================================== circuit import and QKD interchange
+class ImportCircuitReq(BaseModel):
+    code: str = Field(max_length=200_000); framework: str = "auto"
+@app.post("/api/circuit/import")
+def circuit_import_route(r: ImportCircuitReq):
+    try: out = circuit_import.import_circuit(r.code, r.framework)
+    except Exception as e: return JSONResponse({"error": str(e)[:300]}, 400)
+    out["baseline"] = _baseline(out["circuit"]); return out
+class QkdExportReq(BaseModel):
+    result: dict; format: str = "json"
+@app.post("/api/communication/export")
+def qkd_export_route(r: QkdExportReq):
+    from fastapi.responses import Response
+    if r.format == "csv": return Response(qkd_export.result_to_csv(r.result), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="qkd-result.csv"'})
+    if r.format == "json": return Response(qkd_export.result_to_json(r.result), media_type="application/json", headers={"Content-Disposition": 'attachment; filename="qkd-result.json"'})
+    return JSONResponse({"error": "format must be json or csv"}, 400)
+class QkdLogReq(BaseModel):
+    csv: str = Field(max_length=60_000_000); pulses_sent: int = Field(default=0, ge=0); duration_s: float = Field(default=0, ge=0); ec_efficiency: float = Field(default=1.16, ge=1.0, le=2.0)
+@app.post("/api/communication/analyse-log")
+def qkd_log_route(r: QkdLogReq):
+    try: return qkd_export.analyse_log(r.csv, pulses_sent=r.pulses_sent, duration_s=r.duration_s, ec_efficiency=r.ec_efficiency)
+    except ValueError as e: return JSONResponse({"error": str(e)[:200]}, 400)
+
+# ====================================================================== Slack / Teams / email
+def _integration_gate(request, name):
+    ip = request.client.host if request.client else "?"
+    return _limited(ip, "integration:" + name, int(os.getenv("QRA_INTEGRATION_RATE", "30")))
+def _ask(q, owner): return integrations.ask(q, router, run, owner=owner)
+BASE_URL = os.getenv("QRA_PUBLIC_URL", "")
+@app.get("/api/integrations")
+def integrations_status(): return integrations.status()
+@app.post("/integrations/slack/command")
+async def slack_command(request: Request):
+    if _integration_gate(request, "slack"): return JSONResponse({"error": "rate limit"}, 429)
+    body = await request.body()
+    try: integrations.slack_verify(body, request.headers.get("x-slack-request-timestamp", ""), request.headers.get("x-slack-signature", ""))
+    except integrations.NotConfigured: return JSONResponse({"error": "Slack is not configured"}, 503)
+    except integrations.BadSignature: return JSONResponse({"error": "invalid signature"}, 401)
+    f = {k: v[0] for k, v in __import__("urllib.parse").parse.parse_qs(body.decode("utf-8", "replace")).items()}
+    q, url = f.get("text", ""), f.get("response_url", "")
+    def work():
+        res = _ask(q, "integration:slack"); integrations.slack_post(url, integrations.render_plain(res, BASE_URL))
+    if url: integrations.background(work)
+    return {"response_type": "ephemeral", "text": "Looking that up… I will post the answer here in a moment."}
+@app.post("/integrations/slack/events")
+async def slack_events(request: Request):
+    if _integration_gate(request, "slack"): return JSONResponse({"error": "rate limit"}, 429)
+    body = await request.body()
+    try: integrations.slack_verify(body, request.headers.get("x-slack-request-timestamp", ""), request.headers.get("x-slack-signature", ""))
+    except integrations.NotConfigured: return JSONResponse({"error": "Slack is not configured"}, 503)
+    except integrations.BadSignature: return JSONResponse({"error": "invalid signature"}, 401)
+    j = json.loads(body or b"{}")
+    if j.get("type") == "url_verification": return {"challenge": j.get("challenge", "")}
+    ev = j.get("event") or {}
+    if ev.get("type") == "app_mention" and not ev.get("bot_id") and os.getenv("SLACK_BOT_TOKEN"):
+        def work():
+            res = _ask(ev.get("text", ""), "integration:slack"); integrations.slack_chat_post(ev.get("channel", ""), integrations.render_plain(res, BASE_URL), ev.get("thread_ts") or ev.get("ts"))
+        integrations.background(work)
+    return {"ok": True}
+@app.post("/integrations/teams")
+async def teams_hook(request: Request):
+    if _integration_gate(request, "teams"): return JSONResponse({"error": "rate limit"}, 429)
+    body = await request.body()
+    try: integrations.teams_verify(body, request.headers.get("authorization", ""))
+    except integrations.NotConfigured: return JSONResponse({"error": "Teams is not configured"}, 503)
+    except integrations.BadSignature: return JSONResponse({"error": "invalid signature"}, 401)
+    import offline
+    q = integrations.clean_question(re.sub(r"<[^>]+>", " ", (json.loads(body or b"{}").get("text") or "")))
+    cards = offline.match_cards(q, 1)
+    # Teams outgoing webhooks must answer within ~5 s, so this is the instant, grounded built-in answer; the full cited report is one link away.
+    text = (f"**{cards[0]['title']}** — {cards[0]['text']}\n\n_{cards[0]['limits']}_" if cards else "I can answer quantum questions from built-in notes (QKD, Grover, VQE, noise, error correction, tensor networks).")
+    if BASE_URL: text += f"\n\nFull cited report: {BASE_URL.rstrip('/')}/app"
+    return {"type": "message", "text": text}
+@app.post("/integrations/email/inbound")
+async def email_inbound(request: Request):
+    if _integration_gate(request, "email"): return JSONResponse({"error": "rate limit"}, 429)
+    try: integrations.shared_secret_verify(request.headers.get("x-qra-inbound-secret", ""))
+    except integrations.NotConfigured: return JSONResponse({"error": "email inbound is not configured"}, 503)
+    except integrations.BadSignature: return JSONResponse({"error": "invalid secret"}, 401)
+    j = await request.json()
+    try: sender = integrations.parse_sender(j.get("from", ""))
+    except ValueError: return JSONResponse({"error": "invalid sender"}, 400)
+    if _limited(sender, "email-sender", int(os.getenv("QRA_EMAIL_PER_SENDER_PER_MIN", "3"))): return JSONResponse({"error": "too many requests from this sender"}, 429)
+    q = (j.get("subject", "") + ". " + j.get("text", ""))[:2000]
+    def work():
+        res = _ask(q, "integration:email"); integrations.send_email(sender, "Re: " + (j.get("subject") or "your question")[:150], integrations.render_plain(res, BASE_URL))
+    if os.getenv("SMTP_HOST"): integrations.background(work); return {"accepted": True}
+    res = _ask(q, "integration:email"); return {"accepted": True, "reply": integrations.render_plain(res, BASE_URL), "sent": False}
+
+# ====================================================================== metrics and ops
+@app.get("/metrics")
+def metrics(request: Request):
+    tok = os.getenv("QRA_METRICS_TOKEN", "")
+    if tok and not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + tok): return PlainTextResponse("unauthorized", 401)
+    cap = router.capability(); extra = {"qra_engine_tier": {"hosted": 2, "local": 1, "offline": 0}[cap["tier"]], "qra_runs_saved": len(store.listing(1000))}
+    return PlainTextResponse(ops.METRICS.render(extra), media_type="text/plain; version=0.0.4")
+@app.get("/api/ops/backups")
+def backups(): return dict(backups=ops.list_backups(os.path.join(os.path.dirname(db.PATH), "backups")), every_hours=float(os.getenv("QRA_BACKUP_HOURS", "24")))

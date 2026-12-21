@@ -28,9 +28,9 @@ class MainFlows(unittest.TestCase):
             page.route("**/api/chat**", lambda route: route.fulfill(status=200, content_type="text/event-stream",
                       body='data: {"agent":"orchestrator","step":"intent","intent":"smalltalk"}\n\ndata: {"agent":"orchestrator","step":"token","text":"Hello from the research assistant."}\n\ndata: {"agent":"orchestrator","step":"final","answer":"Hello from the research assistant.","conversational":true}\n\nevent: done\ndata: {}\n\n'))
             page.goto(self.base + "/app", wait_until="domcontentloaded")
-            page.get_by_role("button", name="Hide sidebar").click()
-            page.get_by_role("button", name="Show sidebar").wait_for()
-            page.get_by_role("button", name="Show sidebar").click()
+            page.get_by_role("button", name="Collapse sidebar").click()      # desktop wording; "Hide/Show sidebar" is the mobile drawer
+            page.get_by_role("button", name="Expand sidebar").wait_for()
+            page.get_by_role("button", name="Expand sidebar").click()
             page.get_by_role("button", name="Open Qubit research companion").click()
             page.get_by_role("region", name="Qubit research companion").wait_for()
             page.get_by_role("button", name="Close companion").click()
@@ -38,12 +38,13 @@ class MainFlows(unittest.TestCase):
             page.get_by_role("button", name="Show sidebar").click()
             page.get_by_role("button", name="Hide sidebar").click()
             page.set_viewport_size({"width": 1280, "height": 900})
-            page.get_by_role("button", name="Keep hosted providers off").click()
             page.locator("#q-home").fill("hello")
-            page.locator("#send-home").click()
-            page.get_by_text("Hello from the research assistant.").wait_for(timeout=10000)
-            page.locator('.nav[data-v="sim"]').click()
-            page.get_by_text("Bell", exact=True).click()
+            page.locator("#send-home").click()                      # the consent choice is asked at first send
+            page.get_by_role("button", name="Keep hosted providers off").click()
+            page.get_by_text("Hello from the research assistant.").first.wait_for(timeout=10000)
+            page.goto(self.base + "/app", wait_until="domcontentloaded")      # a fresh page: with a conversation open the simulator opens as a side artifact instead
+            page.evaluate("show('sim')"); page.evaluate("setSim('build')")
+            page.locator("#v-sim").get_by_text("Bell", exact=True).first.click()
             page.locator("#simout").wait_for()
             page.locator('#rtabs button[data-r="results"]').click()
             page.get_by_text("Exact probabilities", exact=True).wait_for(timeout=15000)
@@ -198,10 +199,12 @@ class ResponsiveAccessibility(unittest.TestCase):
                 "(e) => ({style:getComputedStyle(e).outlineStyle,width:getComputedStyle(e).outlineWidth})")
             self.assertEqual(focus_ring["style"], "solid", focus_ring)
             self.assertGreaterEqual(int(focus_ring["width"].replace("px", "")), 2, focus_ring)
-            page.locator(".nav[data-v='sim']").press("Enter")
-            self.assertTrue(page.locator("#v-sim").evaluate("(e) => e.classList.contains('on')"))
+            page.locator(".nav[data-v='sim']").press("Enter")      # Simulator is a menu group: Enter expands its submenu rather than navigating
+            self.assertEqual(page.locator(".nav[data-v='sim']").get_attribute("aria-expanded"), "true")
+            page.locator(".nav[data-v='rev']").focus(); page.locator(".nav[data-v='rev']").press("Enter")
+            self.assertTrue(page.locator("#v-rev").evaluate("(e) => e.classList.contains('on')"))
             self.assertTrue(page.locator("#sidebar-toggle").evaluate("(e) => e === document.activeElement"))
-            self.assertEqual(page.locator(".nav[aria-current='page']").get_attribute("data-v"), "sim")
+            self.assertEqual(page.locator(".nav[aria-current='page']").get_attribute("data-v"), "rev")
 
             # Check the other main app surfaces at the narrow breakpoint too.
             for route in ("rev", "lib", "rep"):
@@ -220,7 +223,7 @@ class ResponsiveAccessibility(unittest.TestCase):
                 self.assertTrue(all(left >= 32 and right <= 390 for left, right in result["headerChildren"]),
                                 f"mobile header content is clipped in {route}: {result}")
             page.get_by_role("button", name="Show sidebar").click()
-            page.locator(".nav[data-v='sim']").click()
+            page.evaluate("show('sim')"); page.evaluate("setSim('build')")
 
             # The circuit editor is operable without a mouse: select a gate,
             # use arrows to move the single-focus wire cursor, then place a

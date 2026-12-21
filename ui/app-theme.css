@@ -61,7 +61,7 @@ aside{background:var(--side);border-color:var(--line)}.brand{padding-bottom:10px
   .ph #simseg{max-width:100%;min-width:0;overflow-x:auto;scrollbar-width:thin}
   #simseg button{flex:none;min-height:44px;padding:6px 10px}
   .burger.ib{width:40px;height:40px;top:6px;left:6px}
-  #theme-toggle{width:34px;height:34px;top:8px;right:8px;font-size:16px}
+  #theme-toggle{width:40px;height:40px;top:8px;right:8px;font-size:16px}
   .box .ib,.box .send{width:44px;height:44px}
   .nav{min-height:44px}
   .seg button,.togg button{min-height:44px;padding-top:6px;padding-bottom:6px}

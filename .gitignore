@@ -19,3 +19,6 @@ train/**/*.gguf
 *.npy
 .venv/
 .env.example.mine
+
+models/*.gguf
+models/*.part

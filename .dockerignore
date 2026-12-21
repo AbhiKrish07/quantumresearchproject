@@ -4,3 +4,8 @@ runs/
 __pycache__/
 train/fused/
 train/adapters/
+models/*.gguf
+models/*.part
+train/
+video/
+*.mp4

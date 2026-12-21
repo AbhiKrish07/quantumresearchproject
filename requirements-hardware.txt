@@ -1,0 +1,3 @@
+# Optional real-hardware backends (not installed in the default image; add to the Dockerfile pip line to enable)
+qiskit-ibm-runtime>=0.30      # IBM Quantum: set IBM_QUANTUM_TOKEN
+amazon-braket-sdk>=1.80       # AWS Braket: set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, QRA_BRAKET_DEVICE_ARN

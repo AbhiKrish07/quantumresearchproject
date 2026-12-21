@@ -214,14 +214,34 @@ class Mock(Provider):
         if "VERIFIER" in system: return json.dumps({"supported": True, "issues": []})
         return "(mock model) Retrieval worked but no real LLM is configured. Set GEMINI_API_KEY / GROQ_API_KEY or start Ollama."
 
-PROVIDERS = {"gemini": Gemini, "anthropic": Anthropic, "groq": Groq, "ollama": Ollama, "mlx": MLX, "mock": Mock}
+class Local(Provider):
+    """Bundled small open-weight model run in-process (llama.cpp). Short structured roles only, unless QRA_LOCAL_WRITER=1."""
+    name = "local"
+    def available(self):
+        if os.getenv("QRA_LOCAL", "1") == "0": return False
+        import local_llm; return local_llm.status()["ready"]
+    def chat(self, system, user, max_tokens=2000, temperature=0.2):
+        import local_llm
+        if os.getenv("QRA_LOCAL_WRITER") != "1" and not any(k in system for k in local_llm.ROLES_USING_LOCAL):
+            raise LLMError("bundled model is reserved for short structured roles")
+        try: return local_llm.complete(system, user, min(max_tokens, 700), 0.0 if any(k in system for k in local_llm.ROLES_USING_LOCAL) else temperature)
+        except Exception as e: raise LLMError(f"local model: {str(e)[:160]}")
+
+class Offline(Provider):
+    """Deterministic grounded engine (offline.py): always available, never invents citations."""
+    name = "offline"
+    def available(self): return True
+    def chat(self, system, user, max_tokens=2000, temperature=0.2):
+        import offline; return offline.ENGINE.handle(system, user)
+
+PROVIDERS = {"gemini": Gemini, "anthropic": Anthropic, "groq": Groq, "ollama": Ollama, "mlx": MLX, "local": Local, "offline": Offline, "mock": Mock}
 
 # Chosen from bench/engines.json + bench/eval_cloud.json. Groq free tier = 8k tokens/min PER MODEL, so roles are spread across
 # models (independent budgets) and Gemini is a separate pool; local models are the last resort.
 QW, G120, G20, GF = "groq:qwen/qwen3.8-27b", "groq:openai/gpt-oss-120b", "groq:openai/gpt-oss-20b", "gemini:gemini-2.5-flash"
 DEFAULTS = {  # role -> ordered failover chain
-    "router":     [QW, GF, G20, "ollama:qwen2.5:7b"],
-    "planner":    [QW, GF, G20, "ollama:qwen2.5:7b"],
+    "router":     [QW, GF, G20, "local:bundled", "ollama:qwen2.5:7b"],
+    "planner":    [QW, GF, G20, "local:bundled", "ollama:qwen2.5:7b"],
     "researcher": [G20, GF, QW, "ollama:qwen2.5:7b"],
     "structured": [QW, GF, G20, "mlx:qc", "ollama:qwen2.5:7b"],
     "math":       [G120, GF, QW, "ollama:qwen2.5:14b", "ollama:qwen2.5:7b"],
@@ -240,7 +260,7 @@ ROLE_CONTRACTS = {
     "writer": {"label": "Report writer", "kind": "synthesis", "open_source": True, "closed_source": True},
     "verifier": {"label": "Independent critic", "kind": "verification", "open_source": True, "closed_source": True},
 }
-FAST = [QW, GF, G20, "mlx:qc", "ollama:qwen2.5:7b"]
+FAST = [QW, GF, G20, "local:bundled", "mlx:qc", "ollama:qwen2.5:7b"]
 
 def make(spec):
     n, m = spec.split(":", 1)
@@ -270,7 +290,7 @@ class Router:
             b = BUDGET.get(str(p)); return b is None or now - b[1] > 60 or b[0] >= need
         c = [p for p in c if has_room(p)] + [p for p in c if not has_room(p)]
         if avoid: c = [p for p in c if p.family != avoid] + [p for p in c if p.family == avoid]
-        fallback = Mock("mock")
+        fallback = Mock("mock") if os.getenv("QRA_OFFLINE_ENGINE", "1") == "0" else Offline("builtin")
         return c + ([fallback] if COOL.get(str(fallback), 0) <= now else [])
     CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "llm")
     def _ck(self, role, system, user, fast, kw): return os.path.join(self.CACHE, hashlib.sha1(json.dumps([role, system, user, fast, kw], sort_keys=True, default=str).encode()).hexdigest())
@@ -288,7 +308,7 @@ class Router:
                 for ch in p.stream(system, user, **kw):
                     if ch: got.append(ch); yield p, ch
                 out = "".join(got); self.usage[str(p)] = self.usage.get(str(p), 0) + 1; meter(system, user, out)
-                if out and not nocache and p.name != "mock":
+                if out and not nocache and p.name not in ("mock", "offline"):
                     os.makedirs(self.CACHE, exist_ok=True)
                     with open(ck, "w") as cache_file: cache_file.write(out)
                 return
@@ -306,7 +326,7 @@ class Router:
         for p in self.chain(role, avoid, fast, need=(len(system) + len(user)) // 3 + kw.get('max_tokens', 800)):
             try:
                 out = p.chat(system, user, **kw); self.usage[str(p)] = self.usage.get(str(p), 0) + 1; meter(system, user, out)
-                if out and not nocache and p.name != "mock":
+                if out and not nocache and p.name not in ("mock", "offline"):
                     os.makedirs(self.CACHE, exist_ok=True)
                     with open(ck, "w") as cache_file: cache_file.write(out)
                 return p, out
@@ -338,8 +358,16 @@ class Router:
         # Cloud availability means credentials present, not verified service health.
         available = configured and p.available() and COOL.get(str(p), 0) <= time.time()
         return dict(family=p.family, configured=configured, available=available,
-                    open_weight=p.name in ("groq", "ollama", "mlx"), proprietary=p.closed,
+                    open_weight=p.name in ("groq", "ollama", "mlx", "local", "offline"), proprietary=p.closed,
                     availability_check="configuration" if p.name in ("gemini", "groq", "anthropic") else "local")
+    def capability(self):
+        """Which tier answers right now: 'hosted' (a key is set), 'local' (bundled model), or 'offline' (grounded built-in engine). No model names."""
+        hosted = any(p.available() and p.remote for c in self.chains.values() for p in c)
+        try:
+            import local_llm; loc = local_llm.status()
+        except Exception: loc = dict(ready=False)
+        tier = "hosted" if hosted else "local" if loc.get("ready") else "offline"
+        return dict(tier=tier, hosted=hosted, local_model=bool(loc.get("ready")), offline_engine=os.getenv("QRA_OFFLINE_ENGINE", "1") != "0")
     def orchestration(self):
         result = {}
         for role, chain in self.chains.items():
