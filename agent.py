@@ -15,6 +15,7 @@ from __future__ import annotations
 import json, re, time, os, queue, threading
 from llm import Router, ContextThreadPoolExecutor
 import tools
+import planning
 
 MODES = {"fast":    dict(subq=2, iters=1, concepts=1, revisions=1, k=6,  llm_verify=True,  rounds=1, fast=True,  wtok=1300),
          "shallow": dict(subq=2, iters=1, concepts=1, revisions=0, k=6,  llm_verify=True,  rounds=1, fast=False, wtok=2500),
@@ -105,28 +106,45 @@ def researcher(ctx, i, sq):
     """Bounded ReAct-style loop: search -> read -> notes -> (gap? follow-up search). Only notes carry forward."""
     name, notes, ids, queries = f"researcher#{i}", [], [], [tools.to_query(sq)] + (list(ctx.seminal) if i == 1 else [])
     for it in range(ctx.cfg["iters"]):
-        found, errs = ctx.search(queries) if getattr(ctx.search, '__name__', '') != 'search_all' else ctx.search(queries, arxiv=(i == 1 and it == 0))   # arXiv allows ~1 call/3s: only one researcher hits it
+        ctx.emit(agent=name, step="activity", message="Searching literature", task=sq)
+        try:
+            found, errs = ctx.search(queries) if getattr(ctx.search, '__name__', '') != 'search_all' else ctx.search(queries, arxiv=(i == 1 and it == 0))
+        except Exception as exc:
+            found, errs = [], [type(exc).__name__]
         new = [ctx.reg.add(c) for c in tools.dedupe_rank(found, sq, 6)]
         ids += [n for n in new if n not in ids]
         ctx.emit(agent=name, step="search", iteration=it, sub_question=sq, queries=queries, sources=new, errors=errs)
         if not ids: break
         src_args = (ids[:5], 350) if ctx.cfg["fast"] else (ids, 600)
-        p, raw = ctx.router.call("researcher", RESEARCHER_SYS,
-                                 f"SUB-QUESTION: {sq}\nPRIOR NOTES: {notes}\nSOURCES:\n{ctx.reg.fmt(*src_args)}", max_tokens=450 if ctx.cfg["fast"] else 700, fast=ctx.cfg["fast"])
+        ctx.emit(agent=name, step="activity", message="Checking source quotes", task=sq)
+        try:
+            p, raw = ctx.router.call("researcher", RESEARCHER_SYS,
+                                     f"SUB-QUESTION: {sq}\nPRIOR NOTES: {notes}\nSOURCES:\n{ctx.reg.fmt(*src_args)}", max_tokens=450 if ctx.cfg["fast"] else 700, fast=ctx.cfg["fast"])
+        except Exception as exc:
+            ctx.emit(agent=name, step="notes_unavailable", error_type=type(exc).__name__)
+            break
         j = _json(raw, {}); got = j.get("notes") if isinstance(j.get("notes"), list) else []
         kept, dropped = [], 0
         for x in got:
             if isinstance(x, dict) and isinstance(x.get("source"), int) and x["source"] in ids and grounded(str(x.get("quote", "")), ctx.reg.get(x["source"])["abstract"]):
                 kept.append(f"{x.get('claim', '')} [{x['source']}]  (evidence: \"{str(x['quote'])[:160]}\")")
+                source = ctx.reg.get(x["source"])
+                quote = str(x["quote"])[:300]
+                exact = " ".join(quote.casefold().split()) in " ".join(source["abstract"].casefold().split())
+                if len(ctx.evidence) < 100:
+                    ctx.evidence.append(dict(claim=str(x.get("claim", ""))[:500], quote=quote, source_id=x["source"],
+                        title=source["title"], url=source.get("url"), match="exact" if exact else "approximate",
+                        basis="source abstract; extracted note, not independent verification"))
             else: dropped += 1
         notes = (notes + kept)[-12:]
         gap = j.get("follow_up_query")
         ctx.emit(agent=name, step="notes", model=str(p), n_notes=len(notes), grounded=len(kept), dropped_ungrounded=dropped, follow_up=gap)
-        if not gap or it == ctx.cfg["iters"] - 1: break
-        queries = [gap]
+        if not isinstance(gap, str) or not gap.strip() or it == ctx.cfg["iters"] - 1: break
+        queries = [gap.strip()[:240]]
     return dict(sub_question=sq, notes=notes, ids=ids)
 
 def math_explainer(ctx, concept, ids):
+    ctx.emit(agent="math_explainer", step="activity", message="Explaining mathematics", task=concept)
     p, out = ctx.router.call("math", MATH_SYS, f"CONCEPT: {concept}\n\nSOURCES:\n{ctx.reg.fmt(ids, 500)}", max_tokens=1100 if ctx.cfg["fast"] else 2500, fast=ctx.cfg["fast"])
     import mathcheck
     checks = mathcheck.verify_text(ctx.router, out, concept)
@@ -142,42 +160,71 @@ def math_explainer(ctx, concept, ids):
     return concept, out
 
 def _route(question):
-    q = question.lower()
-    wf = "compare" if re.search(r"\b(compare|versus| vs\.? |difference between)", q) else "lit" if re.search(r"survey|review|literature|state of the art|overview", q) else "explain"
-    mode = "deep" if (wf != "explain" or len(question) > 220) else "fast"
-    return mode, wf
+    decision = planning.route(question)
+    return decision["mode"], decision["workflow"]
+
 
 def experiment_agent(ctx, request, spec=None, tag="experiment"):
-    """Spawned subagent: natural language -> catalog simulation -> numeric result."""
-    if not spec or spec.get("kind") not in E.RUN:
+    """Run only validated catalog experiments; failures remain visible to the supervisor."""
+    if not spec or not isinstance(spec, dict) or not isinstance(spec.get("kind"), str) or spec["kind"] not in E.RUN:
         spec = None
         try:
-            p, raw = ctx.router.call("structured", EXP_SYS.replace("{catalog}", json.dumps({k: dict(what=v["desc"], params=v["params"]) for k, v in E.CATALOG.items()})), f"REQUEST: {request}", max_tokens=250, temperature=0, fast=True)
-            j = _json(raw, {}); spec = j if j.get("kind") in E.RUN else None
-        except Exception: pass
-    if not spec: ctx.emit(agent=tag, step="skip", reason="no catalog experiment fits: " + request[:80]); return None
-    res = E.run(spec["kind"], spec.get("params")); res["request"] = request; ctx.experiments.append(res); n = len(ctx.experiments)
+            _, raw = ctx.router.call("structured", EXP_SYS.replace("{catalog}", json.dumps({k: dict(what=v["desc"], params=v["params"]) for k, v in E.CATALOG.items()})), f"REQUEST: {request}", max_tokens=250, temperature=0, fast=True)
+            spec = _json(raw, {})
+        except Exception:
+            pass
+    checked = planning.validate_plan({"experiment": spec}, request, ctx.cfg)
+    spec = checked["experiment"]
+    if not spec:
+        ctx.emit(agent=tag, step="skip", reason="No valid catalog experiment fits the request")
+        return None
+    try:
+        res = E.run(spec["kind"], spec.get("params"))
+    except (ValueError, TypeError, ArithmeticError) as exc:
+        ctx.emit(agent=tag, step="skip", reason="Experiment rejected: " + type(exc).__name__)
+        return None
+    res["request"] = request; ctx.experiments.append(res); n = len(ctx.experiments)
     ctx.emit(agent=tag, step="experiment", id=f"E{n}", kind=res["kind"], params=res["params"], summary=res["summary"], series=res["series"], xlabel=res["xlabel"], ylabel=res["ylabel"])
     return res
 
-def orchestrate(question, router, emit, search_fn, mode=None, docs=None):
+def orchestrate(question, router, emit, search_fn, mode=None, docs=None, approved_plan=None):
     ev = emit
-    auto_mode, wf = _route(question); mode = mode if mode in MODES else auto_mode; cfg = MODES[mode]
-    ctx = Ctx(router, emit, search_fn, cfg); ctx.experiments = []; fast = cfg["fast"]
-    ev(agent="router", step="route", model="rules", mode=mode, workflow=wf, assumptions=[])
+    decision = planning.route(question, mode)
+    mode, wf = decision["mode"], decision["workflow"]; cfg = MODES[mode]
+    ctx = Ctx(router, emit, search_fn, cfg); ctx.experiments = []; ctx.evidence = []; fast = cfg["fast"]
+    ev(agent="router", step="route", model="rules", **decision, assumptions=[])
     # PLAN + PREFETCH SEARCH run concurrently (no waiting on the planner to start retrieving)
     cat = json.dumps({k: dict(what=v["desc"], params=v["params"]) for k, v in E.CATALOG.items()})
     psys = PLANNER_SYS.replace("{subq}", str(cfg["subq"])).replace("{concepts}", str(cfg["concepts"])).replace("{catalog}", cat)
+    ev(agent="planner", step="activity", message="Planning and retrieving initial sources")
     with ContextThreadPoolExecutor(2) as ex:
-        fp = ex.submit(lambda: router.call("planner", psys, f"QUESTION: {question}", max_tokens=500, fast=fast))
+        fp = None if approved_plan is not None else ex.submit(lambda: router.call("planner", psys, f"QUESTION: {question}", max_tokens=500, fast=False))
         fs = ex.submit(lambda: search_fn([tools.to_query(question)]))
-        p, raw = fp.result(); pre, pre_err = fs.result()
+        if fp is None:
+            p, proposed = None, approved_plan
+        else:
+            try:
+                p, raw = fp.result()
+                proposed = _json(raw, {})
+            except Exception as exc:
+                p, proposed = None, {}
+                ev(agent="planner", step="fallback", reason="Planner unavailable; using the original question", error_type=type(exc).__name__)
+        try:
+            pre, pre_err = fs.result()
+        except Exception as exc:
+            pre, pre_err = [], [type(exc).__name__]
+        if pre_err:
+            ev(agent="researcher", step="prefetch_warning", count=len(pre_err))
     pre_ids = [ctx.reg.add(c) for c in tools.dedupe_rank(pre, question, 4)]
-    plan = _json(raw, {}); ctx.seminal = [t for t in (plan.get("seminal") or []) if isinstance(t, str) and 12 < len(t) < 160][:2]; sqs = ([s for s in plan.get("sub_questions", []) if isinstance(s, str)] or [question])[:cfg["subq"]]
-    concepts = [c for c in plan.get("math_concepts", []) if isinstance(c, str)][:cfg["concepts"]]
-    exp_spec = plan.get("experiment") if isinstance(plan.get("experiment"), dict) else None
-    ctx.plan_rec = dict(sub_questions=sqs, math_concepts=concepts, experiment=(exp_spec or {}).get("kind"), seminal=ctx.seminal)
-    ev(agent="planner", step="plan", model=str(p), sub_questions=sqs, math_concepts=concepts, experiment=(exp_spec or {}).get("kind"), prefetched=pre_ids)
+    plan = planning.validate_plan(proposed, question, cfg)
+    ctx.seminal = plan["seminal"]; sqs = plan["sub_questions"]; concepts = plan["math_concepts"]
+    exp_spec = plan["experiment"]
+    ctx.plan_rec = dict(sub_questions=sqs, math_concepts=concepts, experiment=(exp_spec or {}).get("kind"),
+                        seminal=ctx.seminal, warnings=plan["warnings"], routing=decision, experiment_spec=exp_spec,
+                        origin="user-approved" if approved_plan is not None else "planner")
+    ev(agent="planner", step="plan", model=str(p) if p else ("user-approved" if approved_plan is not None else "fallback"), sub_questions=sqs, math_concepts=concepts,
+       experiment=(exp_spec or {}).get("kind"), experiment_spec=exp_spec, seminal=ctx.seminal,
+       warnings=plan["warnings"], prefetched=pre_ids)
     # USER DOCUMENTS
     doc_ids = []
     for d in docs or []:
@@ -200,14 +247,17 @@ def orchestrate(question, router, emit, search_fn, mode=None, docs=None):
     rank = lambda ids: sorted(set(ids), key=lambda n: -(ctx.reg.get(n).get("citations") or 0))
     all_ids = rank([n for f in findings for n in f["ids"]] + pre_ids + doc_ids)[:cfg["k"] + 4]
     if not all_ids and not ctx.experiments:
-        ev(agent="orchestrator", step="final", answer="No papers retrieved (see search errors). Refusing to answer from memory.", sources=[], verified=False); return
+        ev(agent="orchestrator", step="final", answer="No papers retrieved (see search errors). Refusing to answer from memory.",
+           sources=[], verified=False, plan=ctx.plan_rec, mode=mode, workflow=wf, question=question); return
     # STAGE B: math explainers (parallel)
     maths = []
     if concepts:
         with ContextThreadPoolExecutor(max_workers=min(MAX_PARALLEL_SUBAGENTS, len(concepts))) as ex: maths = list(ex.map(lambda c: math_explainer(ctx, c, all_ids), concepts))
     # STAGE C: SUPERVISOR decides whether to spawn more subagents (dynamic)
-    for rnd in range(cfg["rounds"] - 1):
+    # An approved plan defines the work scope; do not silently add supervisor tasks.
+    for rnd in range(0 if approved_plan is not None else cfg["rounds"] - 1):
         digest = "\n".join(f"- {n}" for f in findings for n in f["notes"])[:2500]
+        ev(agent="supervisor", step="activity", message="Reviewing gaps in the research")
         try: sp, sraw = router.call("planner", SUPERVISOR_SYS, f"QUESTION: {question}\nNOTES SO FAR:\n{digest}\nEXPERIMENTS RUN: {[e['kind'] for e in ctx.experiments]}\nMATH DONE: {[c for c, _ in maths]}", max_tokens=300, temperature=0)
         except Exception: break
         spawn = [x for x in (_json(sraw, {}).get("spawn") or []) if isinstance(x, dict) and x.get("agent") in ("research", "math", "experiment") and isinstance(x.get("task"), str)][:2]
@@ -231,13 +281,14 @@ def orchestrate(question, router, emit, search_fn, mode=None, docs=None):
             if miss:
                 add = [ctx.reg.add(c) for c in tools.dedupe_rank(tools.search_named(question, miss), question + " " + " ".join(v for _, v in miss), 4)]
                 focus_ids += add; all_ids = list(dict.fromkeys(add + all_ids))[:cfg["k"] + 6]
-            refs = tools.chase_references([ctx.reg.get(n) for n in all_ids], question, 3, [v for _, v in targets])
+            refs = tools.chase_references([ctx.reg.get(n) for n in all_ids], question, 3, [v for _, v in targets]) if not fast or targets else []
             if refs: rid = [ctx.reg.add(c) for c in refs]; focus_ids += rid; all_ids = list(dict.fromkeys(all_ids + rid))[:cfg["k"] + 8]
             allp = [ctx.reg.get(n) for n in all_ids]; focus_missing = [v for k, v in targets if not tools.seen_in(v, allp)]
             ev(agent="researcher", step="focus", targets=[v for _, v in targets], missing=focus_missing, added=len(all_ids))
         except Exception: pass
     if focus_missing: ctx.warnings.append("I could not find these in the literature I searched: " + ", ".join(focus_missing) + ". The answer says so instead of substituting a general discussion.")
     # WRITER
+    ev(agent="writer", step="activity", message="Writing the research report")
     notes = "\n".join(f"## {f['sub_question']}\n" + "\n".join(f"- {n}" for n in f["notes"]) for f in findings)
     mathtxt = "\n\n".join(f"### {c}\n{t}" for c, t in maths)
     exps = "\n".join(f"[E{i}] {e['kind']} params={json.dumps(e['params'])} RESULT={json.dumps(e['summary'])}" for i, e in enumerate(ctx.experiments, 1))
@@ -245,47 +296,90 @@ def orchestrate(question, router, emit, search_fn, mode=None, docs=None):
     wsys = WRITER_SYS.replace("{workflow}", WORKFLOWS[wf]) + NOSRC + ("\nSIMULATION RESULTS are computed numbers: report them as [E1], [E2] and say they are small-scale simulations, not hardware evidence." if exps else "")
     psg = ""
     try:
-        keyp = list(dict.fromkeys(focus_ids + all_ids))[:6]
+        keyp = list(dict.fromkeys(focus_ids + all_ids))[:2 if fast else 6]
         from llm import ContextThreadPoolExecutor as _TP
-        with _TP(4) as _ex: got = list(_ex.map(lambda n: (n, tools.passages(ctx.reg.get(n), question, 3) if search_fn is tools.search_all else []), keyp))
+        with _TP(4) as _ex: got = list(_ex.map(lambda n: (n, tools.passages(ctx.reg.get(n), question, 3, timeout=4 if fast else 14) if search_fn is tools.search_all else []), keyp))
         psg = "\n\n".join(f"[{n}] " + " ... ".join(ps) for n, ps in got if ps)
     except Exception: psg = ""
     wsys += "\nCITATION RULE: cite ONLY the [n] tags that appear in the SOURCES, KEY SOURCES or FULL-TEXT PASSAGES blocks of this message. Never use a reference number you remember from a paper or from training, and never invent one. If the sources do not support a statement, leave it uncited or leave it out."
     if focus_missing: wsys += "\nFOCUS: the user asks specifically about " + ", ".join(focus_missing) + ". None of the SOURCES covers it. Say so in the first sentence, then answer only what the sources do support. Do NOT replace the question with a broader topic and do NOT invent bibliography numbers for it."
     prompt = f"QUESTION: {question}\n\nRESEARCH NOTES:\n{notes}\n\nMATH SECTIONS:\n{mathtxt or '(none)'}\n\nSIMULATION RESULTS:\n{exps or '(none)'}\n\nSOURCES:\n{ctx.reg.fmt(all_ids, 400)}" + (f"\n\nKEY SOURCES (the papers the user named, or foundational papers cited by the top results; they have no research notes, so read these abstracts and ground the answer in them wherever relevant):\n{ctx.reg.fmt([n for n in dict.fromkeys(focus_ids) if n in all_ids], 1300)}" if focus_ids else "") + (f"\n\nFULL-TEXT PASSAGES (verbatim from the paper bodies; cite them with the same [n]):\n{psg}" if psg else "")
     wp, answer, buf = None, "", ""
-    for pp, ch in router.stream("writer", wsys, prompt, max_tokens=cfg["wtok"], fast=fast):
-        wp = pp or wp; answer += ch; buf += ch
-        if len(buf) >= 40 or pp is None: ev(agent="writer", step="token", text=buf); buf = ""
+    interrupted = False
+    try:
+        for pp, ch in router.stream("writer", wsys, prompt, max_tokens=cfg["wtok"], fast=fast):
+            wp = pp or wp; answer += ch; buf += ch
+            if len(buf) >= 40 or pp is None: ev(agent="writer", step="token", text=buf); buf = ""
+    except Exception as exc:
+        interrupted = True
+        ev(agent="writer", step="stream_interrupted", error_type=type(exc).__name__)
     if buf: ev(agent="writer", step="token", text=buf)
     wp = wp or llm_mock
-    if len(answer.split()) < 150:   # stream died mid-way (rate limit / network): regenerate whole answer on the next engine, replace what the UI showed
-        try: wp, answer = router.call("writer", wsys, prompt, max_tokens=cfg["wtok"], fast=fast); ev(agent="writer", step="token", text=answer, replace=True)
-        except Exception: pass
+    if interrupted or len(answer.split()) < 150:
+        try:
+            wp, replacement = router.call("writer", wsys, prompt, max_tokens=cfg["wtok"], fast=fast)
+            if replacement.strip():
+                answer = replacement
+                ev(agent="writer", step="token", text=answer, replace=True)
+                interrupted = False
+        except Exception:
+            if interrupted: raise RuntimeError("Report generation was interrupted; please retry")
+    if not answer.strip(): raise RuntimeError("Report generation returned no answer")
     ev(agent="writer", step="draft", model=str(wp), chars=len(answer))
     # VERIFY (code check always; LLM check unless fast) <-> REVISE
     verified, vp = False, wp
     for rnd in range(cfg["revisions"] + 1):
-        v = {"supported": True, "issues": []}
+        v = {"supported": False, "issues": ["Verification unavailable"]}
         if cfg["llm_verify"]:
-            vp, vraw = router.call("verifier", VERIFIER_SYS, f"ANSWER:\n{answer}\n\nSOURCES:\n{ctx.reg.fmt(all_ids, 600)}\n\nSIMULATION RESULTS:\n{exps}", avoid=wp.family, max_tokens=700, temperature=0)
-            v = _json(vraw, v)
+            try:
+                vp, vraw = router.call("verifier", VERIFIER_SYS, f"ANSWER:\n{answer}\n\nSOURCES:\n{ctx.reg.fmt(all_ids, 600)}\n\nSIMULATION RESULTS:\n{exps}", avoid=wp.family, max_tokens=700, temperature=0)
+                parsed = _json(vraw, {})
+                if isinstance(parsed, dict) and type(parsed.get("supported")) is bool and isinstance(parsed.get("issues"), list):
+                    issues = [str(i)[:400] for i in parsed["issues"][:10]]
+                    v = dict(supported=parsed["supported"] and not issues, issues=issues)
+            except Exception:
+                pass
         bad = sorted({n for n in map(int, re.findall(r"\[(\d+)\]", answer)) if n not in all_ids})
-        if bad:   # deterministic repair: drop citation markers that point at nothing, and say so
-            answer = re.sub(r"\s?\[(\d+)\]", lambda m: m.group(0) if int(m.group(1)) in all_ids else "", answer); v.setdefault("repaired", []).append(f"removed invalid citation markers {bad}")
+        if bad:
+            answer = re.sub(r"\s?\[(\d+)\]", lambda m: m.group(0) if int(m.group(1)) in all_ids else "", answer)
+            v["supported"] = False
+            v["issues"].append(f"Removed invalid citation markers {bad}; recheck the claims")
         ev(agent="verifier", step="check", round=rnd, model=str(vp) if cfg["llm_verify"] else "citation-range check (no LLM)", cross_model=cfg["llm_verify"] and vp.family != wp.family, supported=bool(v.get("supported")), issues=v.get("issues", []) + v.get("repaired", []))
         if v.get("supported") or rnd == cfg["revisions"]: verified = bool(v.get("supported")); break
-        wp, answer = router.call("writer", wsys, prompt + f"\n\nPREVIOUS DRAFT:\n{answer}\n\nFIX:\n- " + "\n- ".join(map(str, v["issues"])), max_tokens=cfg["wtok"], fast=fast)
-        ev(agent="reviser", step="revised", model=str(wp), chars=len(answer))
+        try:
+            new_wp, revised = router.call("writer", wsys, prompt + f"\n\nPREVIOUS DRAFT:\n{answer}\n\nFIX:\n- " + "\n- ".join(map(str, v["issues"])), max_tokens=cfg["wtok"], fast=fast)
+            if not revised.strip(): break
+            wp, answer = new_wp, revised
+            ev(agent="reviser", step="revised", model=str(wp), chars=len(answer))
+        except Exception as exc:
+            ev(agent="reviser", step="unavailable", error_type=type(exc).__name__)
+            break
     cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer) if int(n) in all_ids}) or all_ids
-    tk, sug = takeaway(router, question, answer)
+    # Use the report's opening prose for the summary without another blocking model call.
+    paragraphs = [p.strip() for p in answer.split("\n\n") if p.strip()]
+    tk = next((p for p in paragraphs if not p.startswith(("#", "-", "*", "`", "$")) and 20 < len(p) < 700), "")
+    sug = []
     import mathcheck
+    # Preserve the actual cited report text separately from extracted notes.
+    report_evidence = []
+    for line in answer.splitlines():
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
+            refs = sorted({int(n) for n in re.findall(r"\[(\d+)\]", sentence) if int(n) in all_ids})
+            for n in refs:
+                source = ctx.reg.get(n)
+                passages = [e["quote"] for e in ctx.evidence if e["source_id"] == n][:3]
+                report_evidence.append(dict(claim=sentence.strip()[:700], source_id=n,
+                    title=source["title"], url=source.get("url"), passages=passages,
+                    basis="Extracted notes from the cited abstract; support for this sentence is not verified"))
+                if len(report_evidence) >= 100: break
+            if len(report_evidence) >= 100: break
+        if len(report_evidence) >= 100: break
     mc = list(ctx.maths_checks) + (mathcheck.builtin() if (ctx.experiments or ctx.maths_checks) else [])
-    ev(agent="orchestrator", step="final", warnings=ctx.warnings, lib_rows=[dict(id=p.get("id"), title=p["title"], authors=(p.get("authors") or [])[:6], abstract=(p.get("abstract") or "")[:1800], year=p.get("year"), url=p.get("url", ""), venue=p.get("venue", "")) for p in ctx.reg.items if p.get("abstract")][:30], plan=getattr(ctx, "plan_rec", None), no_sources=not all_ids, answer=answer, takeaway=tk, suggestions=sug, verified=verified, maths_checks=mc, question=question, mode=mode, workflow=wf, models=dict(writer=str(wp), verifier=str(vp) if cfg["llm_verify"] else "none (fast mode)"),
+    ev(agent="orchestrator", step="final", evidence=ctx.evidence, report_evidence=report_evidence, warnings=ctx.warnings, lib_rows=[dict(id=p.get("id"), title=p["title"], authors=(p.get("authors") or [])[:6], abstract=(p.get("abstract") or "")[:1800], year=p.get("year"), url=p.get("url", ""), venue=p.get("venue", "")) for p in ctx.reg.items if p.get("abstract")][:30], plan=getattr(ctx, "plan_rec", None), no_sources=not all_ids, answer=answer, takeaway=tk, suggestions=sug, verified=verified, maths_checks=mc, question=question, mode=mode, workflow=wf, models=dict(writer=str(wp), verifier=str(vp) if cfg["llm_verify"] else "none (fast mode)"),
        experiments=[dict(id=f"E{i}", kind=e["kind"], params=e["params"], summary=e["summary"], series=e["series"], xlabel=e["xlabel"], ylabel=e["ylabel"]) for i, e in enumerate(ctx.experiments, 1)],
        sources=[dict(n=n, title=ctx.reg.get(n)["title"], authors=ctx.reg.get(n)["authors"], year=ctx.reg.get(n)["year"], url=ctx.reg.get(n)["url"], arxiv=ctx.reg.get(n)["id"] if ctx.reg.get(n)["source"] == "arxiv" else None) for n in cited])
 
-def run(question, router=None, mode=None, fixtures=None, save=True, docs=None, owner=None, allow_remote=False):
+def run(question, router=None, mode=None, fixtures=None, save=True, docs=None, owner=None, allow_remote=False, approved_plan=None):
     """Generator of trace events. Orchestration runs in a worker thread so parallel subagents can stream events."""
     router = router or Router(); q = queue.Queue(); t0 = time.time(); log = []
     def emit(**e): e["t"] = round(time.time() - t0, 1); log.append(e); q.put(e)
@@ -293,7 +387,9 @@ def run(question, router=None, mode=None, fixtures=None, save=True, docs=None, o
     search_fn = fx if fixtures is not None else tools.search_all
     def work():
         import llm; llm.OWNER.set(owner); llm.REMOTE_CONSENT.set(bool(allow_remote))
-        try: orchestrate(question, router, emit, search_fn, mode or os.getenv("QRA_MODE"), docs)
+        deadline = time.monotonic() + float(os.getenv("QRA_RESEARCH_DEADLINE_SECONDS", "180"))
+        llm.DEADLINE.set(min(deadline, llm.DEADLINE.get() or deadline))
+        try: orchestrate(question, router, emit, search_fn, mode or os.getenv("QRA_MODE"), docs, approved_plan)
         except Exception as e:
             import traceback; traceback.print_exc()
             emit(agent="orchestrator", step="error", error=f"{type(e).__name__}: {e}")

@@ -1,0 +1,1324 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "utc": "2026-12-21T13:08:42.886593+00:00",
+    "baseline_commit": "bf72df581f552509fcf4a99b031e14be67d11850",
+    "current_commit": "52e76f79106815261915ce6be4c9fe7e8a5219d9",
+    "current_source": "working tree snapshot",
+    "dirty": true,
+    "git_status_before": [
+      "M .dockerignore",
+      " M Dockerfile",
+      " M README.md",
+      " M agent.py",
+      " M backends.py",
+      " M bench/research_bench_fast.json",
+      " M db.py",
+      " M deploy/alerts.yml",
+      " M experiments.py",
+      " M jobs.py",
+      " M llm.py",
+      " M mcp_server.py",
+      " M ops.py",
+      " M review.py",
+      " M server.py",
+      " M store.py",
+      " M tests/e2e/test_browser_main_flows.py",
+      " M tests/e2e/test_cross_browser_accessibility.py",
+      " M tests/test_accounts.py",
+      " M tests/test_connectors.py",
+      " M tests/test_offline.py",
+      " M tests/test_providers_phase8.py",
+      " M tests/test_ui_phase8.js",
+      " M tools.py",
+      " M ui/app-theme.css",
+      " M ui/app.js",
+      " M ui/index.html",
+      " M ui/landing.html",
+      "?? bench/model_matrix.py",
+      "?? bench/planning_local.json",
+      "?? bench/results/local_matrix_20261221/cases.jsonl",
+      "?? bench/results/local_matrix_20261221/manifest.json",
+      "?? beta_security.py",
+      "?? deploy/nginx-beta.conf",
+      "?? docs/BETA_LOCAL_EVIDENCE.md",
+      "?? docs/FEATURE_ROADMAP.md",
+      "?? docs/PUBLIC_BETA.md",
+      "?? docs/REGRESSION_AUDIT.md",
+      "?? docs/ROUTER_PLANNING_RELEASE_AUDIT.md",
+      "?? docs/beta-release-evidence.example.json",
+      "?? planning.py",
+      "?? scripts/backup_beta.py",
+      "?? scripts/benchmark_planning.py",
+      "?? scripts/beta_load.py",
+      "?? scripts/beta_offline_benchmark.py",
+      "?? scripts/beta_provider_benchmark.py",
+      "?? scripts/beta_release_gate.py",
+      "?? tests/e2e/session.py",
+      "?? tests/e2e/test_public_beta.py",
+      "?? tests/test_audit_regressions.py",
+      "?? tests/test_beta_deadlines.py",
+      "?? tests/test_planning.py",
+      "?? tests/test_public_beta.py",
+      "?? tests/test_research_plan_editor.py",
+      "?? tests/test_stream_recovery.py",
+      "?? tests/test_ui_stream_recovery.js",
+      "?? ui/privacy.html",
+      "?? ui/qubit-ghost-dark.svg",
+      "?? ui/request-security.js",
+      "?? ui/status.html",
+      "?? ui/status.js",
+      "?? ui/vendor/katex/fonts/KaTeX_AMS-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_AMS-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Italic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Italic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Italic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-BoldItalic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-Italic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-Italic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Italic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Script-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Script-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Script-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size1-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size1-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size2-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size2-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size3-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size3-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size4-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size4-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Typewriter-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+      "?? ui/vendor/katex/katex.min.css",
+      "?? ui/vendor/katex/katex.min.js",
+      "?? ui/vendor/licenses/DOMPurify-MPL.txt",
+      "?? ui/vendor/licenses/DOMPurify.txt",
+      "?? ui/vendor/licenses/KaTeX.txt",
+      "?? ui/vendor/licenses/marked.txt",
+      "?? ui/vendor/marked.umd.js",
+      "?? ui/vendor/purify.min.js",
+      "?? ui/welcome.css",
+      "?? ui/welcome.html",
+      "?? ui/welcome.js"
+    ],
+    "sim_sha256": {
+      "baseline": "1bac1e149160469c404535b463f12ff73d2033189782cb41f7909a7eb79d7950",
+      "current": "44f0d9c00cab58bd80c678c1448cc13b6cc3cc9c5920af19c0dd3d09961eea89"
+    },
+    "algorithms_sha256": "27cce9d9d53ece8bb3aacfa169364c9fda26693055d0964f0ec3343e9308a0d4",
+    "benchmark_sha256": "cf93f41858291e74f57022a8b0b72d6e9fdd428432cc93d4268cf37b130b73a7",
+    "python": "3.9.6 (default, Oct 19 2026, 19:18:13) \n[Clang 21.0.0 (clang-2100.4.1.1)]",
+    "numpy": "1.26.4",
+    "platform": "macOS-26.6.2-arm64-arm-64bit",
+    "machine": "arm64",
+    "processor": "arm",
+    "cpu_count": 10,
+    "thread_environment": {
+      "OMP_NUM_THREADS": null,
+      "OPENBLAS_NUM_THREADS": null,
+      "MKL_NUM_THREADS": null,
+      "VECLIB_MAXIMUM_THREADS": null
+    },
+    "git_status_after": [
+      "M .dockerignore",
+      " M Dockerfile",
+      " M README.md",
+      " M agent.py",
+      " M backends.py",
+      " M bench/research_bench_fast.json",
+      " M db.py",
+      " M deploy/alerts.yml",
+      " M experiments.py",
+      " M jobs.py",
+      " M llm.py",
+      " M mcp_server.py",
+      " M ops.py",
+      " M review.py",
+      " M server.py",
+      " M store.py",
+      " M tests/e2e/test_browser_main_flows.py",
+      " M tests/e2e/test_cross_browser_accessibility.py",
+      " M tests/test_accounts.py",
+      " M tests/test_connectors.py",
+      " M tests/test_offline.py",
+      " M tests/test_providers_phase8.py",
+      " M tests/test_ui_phase8.js",
+      " M tools.py",
+      " M ui/app-theme.css",
+      " M ui/app.js",
+      " M ui/index.html",
+      " M ui/landing.html",
+      "?? bench/model_matrix.py",
+      "?? bench/planning_local.json",
+      "?? bench/results/local_matrix_20261221/cases.jsonl",
+      "?? bench/results/local_matrix_20261221/manifest.json",
+      "?? beta_security.py",
+      "?? deploy/nginx-beta.conf",
+      "?? docs/BETA_LOCAL_EVIDENCE.md",
+      "?? docs/FEATURE_ROADMAP.md",
+      "?? docs/PUBLIC_BETA.md",
+      "?? docs/REGRESSION_AUDIT.md",
+      "?? docs/ROUTER_PLANNING_RELEASE_AUDIT.md",
+      "?? docs/beta-release-evidence.example.json",
+      "?? planning.py",
+      "?? scripts/backup_beta.py",
+      "?? scripts/benchmark_planning.py",
+      "?? scripts/beta_load.py",
+      "?? scripts/beta_offline_benchmark.py",
+      "?? scripts/beta_provider_benchmark.py",
+      "?? scripts/beta_release_gate.py",
+      "?? tests/e2e/session.py",
+      "?? tests/e2e/test_public_beta.py",
+      "?? tests/test_audit_regressions.py",
+      "?? tests/test_beta_deadlines.py",
+      "?? tests/test_planning.py",
+      "?? tests/test_public_beta.py",
+      "?? tests/test_research_plan_editor.py",
+      "?? tests/test_stream_recovery.py",
+      "?? tests/test_ui_stream_recovery.js",
+      "?? ui/privacy.html",
+      "?? ui/qubit-ghost-dark.svg",
+      "?? ui/request-security.js",
+      "?? ui/status.html",
+      "?? ui/status.js",
+      "?? ui/vendor/katex/fonts/KaTeX_AMS-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_AMS-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Fraktur-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-BoldItalic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Italic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Italic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Italic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-BoldItalic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-BoldItalic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-Italic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-Italic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Bold.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Bold.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Italic.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Italic.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_SansSerif-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Script-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Script-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Script-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size1-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size1-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size2-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size2-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size3-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size3-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Size4-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Size4-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
+      "?? ui/vendor/katex/fonts/KaTeX_Typewriter-Regular.ttf",
+      "?? ui/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff",
+      "?? ui/vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+      "?? ui/vendor/katex/katex.min.css",
+      "?? ui/vendor/katex/katex.min.js",
+      "?? ui/vendor/licenses/DOMPurify-MPL.txt",
+      "?? ui/vendor/licenses/DOMPurify.txt",
+      "?? ui/vendor/licenses/KaTeX.txt",
+      "?? ui/vendor/licenses/marked.txt",
+      "?? ui/vendor/marked.umd.js",
+      "?? ui/vendor/purify.min.js",
+      "?? ui/welcome.css",
+      "?? ui/welcome.html",
+      "?? ui/welcome.js"
+    ],
+    "working_sim_unchanged_during_run": true
+  },
+  "protocol": {
+    "seed": 20261215,
+    "requested_shots": 1024,
+    "repetitions": 9,
+    "warmup_per_workload_per_version": 2,
+    "clock": "perf_counter_ns",
+    "percentiles": "numpy.percentile, linear interpolation",
+    "state_tolerance": 1e-10,
+    "offline": true,
+    "scope": "sim.py only; shared current algorithms builders",
+    "caveats": [
+      "Latency is host-dependent; no speed threshold or model/network claims.",
+      "Noisy timing uses requested shots; inspect returned counts before comparing throughput.",
+      "Noise reuses at most 300 trajectories; samples are not independent trajectories."
+    ]
+  },
+  "correctness": {
+    "baseline": {
+      "theory": {
+        "bell": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true
+        },
+        "ghz5": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true
+        },
+        "grover2": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 8.881784197001252e-16,
+          "max_amplitude_error_up_to_global_phase": 4.440892098500626e-16,
+          "passed": true
+        },
+        "grover3": {
+          "fidelity": 0.9999999999999976,
+          "norm_error": 2.3314683517128287e-15,
+          "max_amplitude_error_up_to_global_phase": 1.2212453270876722e-15,
+          "passed": true
+        },
+        "grover4": {
+          "fidelity": 0.9999999999999953,
+          "norm_error": 4.440892098500626e-15,
+          "max_amplitude_error_up_to_global_phase": 2.220446049250313e-15,
+          "passed": true
+        },
+        "qft3_input0": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 5.551115123125783e-17,
+          "passed": true
+        },
+        "qft3_input1": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 1.2412670766236366e-16,
+          "passed": true
+        },
+        "qft3_input2": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 8.543747596784477e-17,
+          "passed": true
+        },
+        "qft3_input3": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 4.0029660424867215e-16,
+          "passed": true
+        },
+        "qft3_input4": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 1.6138946552680964e-16,
+          "passed": true
+        },
+        "qft3_input5": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 6.467559426203882e-16,
+          "passed": true
+        },
+        "qft3_input6": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 7.167853411660885e-16,
+          "passed": true
+        },
+        "qft3_input7": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 1.1389935954777104e-15,
+          "passed": true
+        }
+      },
+      "transpilation": {
+        "bell": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 2
+        },
+        "ghz5": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "grover2": {
+          "fidelity": 0.9999999999999982,
+          "norm_error": 8.881784197001252e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 14
+        },
+        "grover3": {
+          "fidelity": 0.9999999999999927,
+          "norm_error": 4.9960036108132044e-15,
+          "max_amplitude_error_up_to_global_phase": 1.3323238110128034e-15,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 115
+        },
+        "qft3_input0": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 9
+        },
+        "qft3_input1": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 10
+        },
+        "qft3_input2": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 10
+        },
+        "qft3_input3": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "qft3_input4": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 10
+        },
+        "qft3_input5": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "qft3_input6": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "qft3_input7": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 12
+        }
+      },
+      "transpilation_excluded": {
+        "grover4": "4-qubit mcz routing unsupported"
+      },
+      "noisy_shots": {
+        "shots": 1024,
+        "noise": 0.025,
+        "noise2": 0.04,
+        "readout": 0.01,
+        "seed": 20261215,
+        "counts": {
+          "00": 419,
+          "01": 32,
+          "10": 36,
+          "11": 413
+        },
+        "returned_shots": 900,
+        "seed_reproducible": true,
+        "passed": false
+      },
+      "qml_gradient": {
+        "objective": "mean(label * <ZI>); RY feature encoding + existing vqc(2,2)",
+        "inputs": [
+          [
+            0.2,
+            -0.4
+          ],
+          [
+            0.7,
+            0.3
+          ],
+          [
+            -0.5,
+            0.9
+          ]
+        ],
+        "labels": [
+          1,
+          -1,
+          1
+        ],
+        "parameters": [
+          -0.3785707212884343,
+          -0.9497567164626093,
+          0.42747650510987634,
+          -1.0112311548895478,
+          -0.27508038589383166,
+          -0.08678318441031263,
+          -0.5137681436213307,
+          0.6960169807488701
+        ],
+        "parameter_shift": [
+          0.42788766362891517,
+          -0.04410560622085524,
+          0.050688418707272975,
+          -4.163336342344337e-17,
+          0.17279534144192749,
+          5.551115123125783e-17,
+          -2.7755575615628914e-17,
+          0.0
+        ],
+        "central_finite_difference": [
+          0.4278876636135131,
+          -0.044105606229749565,
+          0.050688418702649056,
+          1.3877787807814455e-12,
+          0.1727953414423777,
+          -1.3877787807814455e-12,
+          -5.551115123125782e-12,
+          0.0
+        ],
+        "finite_difference_step": 1e-05,
+        "max_absolute_error": 1.5402068509473565e-11,
+        "tolerance": 1e-07,
+        "passed": true
+      },
+      "passed": false
+    },
+    "current": {
+      "theory": {
+        "bell": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true
+        },
+        "ghz5": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true
+        },
+        "grover2": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 8.881784197001252e-16,
+          "max_amplitude_error_up_to_global_phase": 4.440892098500626e-16,
+          "passed": true
+        },
+        "grover3": {
+          "fidelity": 0.9999999999999976,
+          "norm_error": 2.3314683517128287e-15,
+          "max_amplitude_error_up_to_global_phase": 1.2212453270876722e-15,
+          "passed": true
+        },
+        "grover4": {
+          "fidelity": 0.9999999999999953,
+          "norm_error": 4.440892098500626e-15,
+          "max_amplitude_error_up_to_global_phase": 2.220446049250313e-15,
+          "passed": true
+        },
+        "qft3_input0": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 5.551115123125783e-17,
+          "passed": true
+        },
+        "qft3_input1": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 1.2412670766236366e-16,
+          "passed": true
+        },
+        "qft3_input2": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 8.543747596784477e-17,
+          "passed": true
+        },
+        "qft3_input3": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 4.0029660424867215e-16,
+          "passed": true
+        },
+        "qft3_input4": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 1.6138946552680964e-16,
+          "passed": true
+        },
+        "qft3_input5": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 6.467559426203882e-16,
+          "passed": true
+        },
+        "qft3_input6": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 7.167853411660885e-16,
+          "passed": true
+        },
+        "qft3_input7": {
+          "fidelity": 0.9999999999999993,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 1.1389935954777104e-15,
+          "passed": true
+        }
+      },
+      "transpilation": {
+        "bell": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 2
+        },
+        "ghz5": {
+          "fidelity": 0.9999999999999996,
+          "norm_error": 2.220446049250313e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "grover2": {
+          "fidelity": 0.9999999999999982,
+          "norm_error": 8.881784197001252e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 14
+        },
+        "grover3": {
+          "fidelity": 0.9999999999999927,
+          "norm_error": 4.9960036108132044e-15,
+          "max_amplitude_error_up_to_global_phase": 1.3323238110128034e-15,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 115
+        },
+        "qft3_input0": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 9
+        },
+        "qft3_input1": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 10
+        },
+        "qft3_input2": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 10
+        },
+        "qft3_input3": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "qft3_input4": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 10
+        },
+        "qft3_input5": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "qft3_input6": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 11
+        },
+        "qft3_input7": {
+          "fidelity": 0.9999999999999991,
+          "norm_error": 4.440892098500626e-16,
+          "max_amplitude_error_up_to_global_phase": 0.0,
+          "passed": true,
+          "linear_connectivity": true,
+          "routed_gates": 12
+        }
+      },
+      "transpilation_excluded": {
+        "grover4": "4-qubit mcz routing unsupported"
+      },
+      "noisy_shots": {
+        "shots": 1024,
+        "noise": 0.025,
+        "noise2": 0.04,
+        "readout": 0.01,
+        "seed": 20261215,
+        "counts": {
+          "00": 475,
+          "01": 32,
+          "10": 34,
+          "11": 483
+        },
+        "returned_shots": 1024,
+        "seed_reproducible": true,
+        "passed": true
+      },
+      "qml_gradient": {
+        "objective": "mean(label * <ZI>); RY feature encoding + existing vqc(2,2)",
+        "inputs": [
+          [
+            0.2,
+            -0.4
+          ],
+          [
+            0.7,
+            0.3
+          ],
+          [
+            -0.5,
+            0.9
+          ]
+        ],
+        "labels": [
+          1,
+          -1,
+          1
+        ],
+        "parameters": [
+          -0.3785707212884343,
+          -0.9497567164626093,
+          0.42747650510987634,
+          -1.0112311548895478,
+          -0.27508038589383166,
+          -0.08678318441031263,
+          -0.5137681436213307,
+          0.6960169807488701
+        ],
+        "parameter_shift": [
+          0.42788766362891517,
+          -0.04410560622085524,
+          0.050688418707272975,
+          -4.163336342344337e-17,
+          0.17279534144192749,
+          5.551115123125783e-17,
+          -2.7755575615628914e-17,
+          0.0
+        ],
+        "central_finite_difference": [
+          0.4278876636135131,
+          -0.044105606229749565,
+          0.050688418702649056,
+          1.3877787807814455e-12,
+          0.1727953414423777,
+          -1.3877787807814455e-12,
+          -5.551115123125782e-12,
+          0.0
+        ],
+        "finite_difference_step": 1e-05,
+        "max_absolute_error": 1.5402068509473565e-11,
+        "tolerance": 1e-07,
+        "passed": true
+      },
+      "passed": true
+    }
+  },
+  "latency": {
+    "statevector/bell": {
+      "baseline": {
+        "samples_ms": [
+          0.1065,
+          0.135084,
+          0.108833,
+          0.103917,
+          0.104042,
+          0.104417,
+          0.105583,
+          0.105,
+          0.103542
+        ],
+        "p50_ms": 0.105,
+        "p95_ms": 0.12458359999999999
+      },
+      "current": {
+        "samples_ms": [
+          0.170958,
+          0.406708,
+          0.10575,
+          0.106291,
+          0.104125,
+          0.104625,
+          0.105417,
+          0.103666,
+          0.104708
+        ],
+        "p50_ms": 0.105417,
+        "p95_ms": 0.3124079999999999
+      },
+      "baseline_over_current_p50": 0.996044281282905
+    },
+    "statevector/ghz5": {
+      "baseline": {
+        "samples_ms": [
+          0.292583,
+          0.291292,
+          0.295625,
+          0.292667,
+          0.298333,
+          0.293417,
+          0.291167,
+          0.280208,
+          0.277458
+        ],
+        "p50_ms": 0.292583,
+        "p95_ms": 0.2972498
+      },
+      "current": {
+        "samples_ms": [
+          0.288625,
+          0.292084,
+          0.288792,
+          0.298,
+          0.296666,
+          0.293,
+          0.421459,
+          0.2955,
+          0.279417
+        ],
+        "p50_ms": 0.293,
+        "p95_ms": 0.37207539999999995
+      },
+      "baseline_over_current_p50": 0.9985767918088737
+    },
+    "statevector/grover2": {
+      "baseline": {
+        "samples_ms": [
+          0.610541,
+          0.598875,
+          1.692583,
+          0.771125,
+          0.604958,
+          0.639542,
+          0.685541,
+          0.793166,
+          0.721125
+        ],
+        "p50_ms": 0.685541,
+        "p95_ms": 1.3328161999999997
+      },
+      "current": {
+        "samples_ms": [
+          0.601125,
+          0.602709,
+          1.281458,
+          0.772667,
+          0.577958,
+          0.714417,
+          0.6225,
+          0.893166,
+          0.626708
+        ],
+        "p50_ms": 0.626708,
+        "p95_ms": 1.1261412
+      },
+      "baseline_over_current_p50": 1.0938762549704166
+    },
+    "statevector/grover3": {
+      "baseline": {
+        "samples_ms": [
+          1.575917,
+          1.736667,
+          1.821042,
+          2.988833,
+          2.255875,
+          1.679208,
+          1.788416,
+          4.057,
+          1.831959
+        ],
+        "p50_ms": 1.821042,
+        "p95_ms": 3.6297332
+      },
+      "current": {
+        "samples_ms": [
+          1.608375,
+          1.580292,
+          1.696708,
+          2.052417,
+          1.631792,
+          1.631083,
+          1.706042,
+          1.957583,
+          1.816625
+        ],
+        "p50_ms": 1.696708,
+        "p95_ms": 2.0144834
+      },
+      "baseline_over_current_p50": 1.0732795507535768
+    },
+    "statevector/grover4": {
+      "baseline": {
+        "samples_ms": [
+          3.395583,
+          4.026125,
+          3.367875,
+          4.623083,
+          3.360125,
+          5.875792,
+          3.872292,
+          4.228417,
+          3.590041
+        ],
+        "p50_ms": 3.872292,
+        "p95_ms": 5.374708399999999
+      },
+      "current": {
+        "samples_ms": [
+          3.727625,
+          4.293417,
+          3.385042,
+          3.344958,
+          3.298125,
+          3.6885,
+          3.575458,
+          3.671416,
+          3.610584
+        ],
+        "p50_ms": 3.610584,
+        "p95_ms": 4.0671002
+      },
+      "baseline_over_current_p50": 1.072483564985609
+    },
+    "statevector/qft3_input0": {
+      "baseline": {
+        "samples_ms": [
+          0.536208,
+          0.390791,
+          0.401709,
+          0.416834,
+          0.41475,
+          0.804292,
+          2.932,
+          0.412916,
+          0.414584
+        ],
+        "p50_ms": 0.41475,
+        "p95_ms": 2.080916799999999
+      },
+      "current": {
+        "samples_ms": [
+          0.400459,
+          0.403958,
+          0.457625,
+          0.459959,
+          0.411584,
+          0.415958,
+          0.548542,
+          0.416666,
+          0.41625
+        ],
+        "p50_ms": 0.41625,
+        "p95_ms": 0.5131087999999999
+      },
+      "baseline_over_current_p50": 0.9963963963963964
+    },
+    "statevector/qft3_input1": {
+      "baseline": {
+        "samples_ms": [
+          0.459083,
+          0.456667,
+          0.457125,
+          0.460959,
+          0.454334,
+          0.450917,
+          0.448958,
+          1.215875,
+          1.673084
+        ],
+        "p50_ms": 0.457125,
+        "p95_ms": 1.4902004
+      },
+      "current": {
+        "samples_ms": [
+          0.457209,
+          0.454833,
+          0.457292,
+          0.482666,
+          0.459708,
+          0.455167,
+          0.449125,
+          0.853958,
+          0.554417
+        ],
+        "p50_ms": 0.457292,
+        "p95_ms": 0.7341416
+      },
+      "baseline_over_current_p50": 0.9996348066443324
+    },
+    "statevector/qft3_input2": {
+      "baseline": {
+        "samples_ms": [
+          0.443959,
+          0.457083,
+          0.459166,
+          0.442917,
+          0.44275,
+          0.471792,
+          0.45,
+          0.45775,
+          0.461333
+        ],
+        "p50_ms": 0.457083,
+        "p95_ms": 0.4676084
+      },
+      "current": {
+        "samples_ms": [
+          0.44075,
+          0.441458,
+          0.471417,
+          0.462208,
+          0.596542,
+          0.571959,
+          0.574667,
+          0.567583,
+          0.451625
+        ],
+        "p50_ms": 0.471417,
+        "p95_ms": 0.587792
+      },
+      "baseline_over_current_p50": 0.9695937991205239
+    },
+    "statevector/qft3_input3": {
+      "baseline": {
+        "samples_ms": [
+          0.513541,
+          0.499709,
+          0.498959,
+          1.215083,
+          0.532541,
+          0.527166,
+          0.529708,
+          0.502208,
+          0.503042
+        ],
+        "p50_ms": 0.513541,
+        "p95_ms": 0.9420661999999997
+      },
+      "current": {
+        "samples_ms": [
+          0.766,
+          0.515625,
+          10.789459,
+          1.257209,
+          0.515917,
+          0.523375,
+          0.527334,
+          0.527083,
+          0.539542
+        ],
+        "p50_ms": 0.527334,
+        "p95_ms": 6.976558999999996
+      },
+      "baseline_over_current_p50": 0.973843901587988
+    },
+    "statevector/qft3_input4": {
+      "baseline": {
+        "samples_ms": [
+          0.505833,
+          0.485958,
+          0.669042,
+          0.52075,
+          0.513959,
+          0.800334,
+          0.77075,
+          0.716167,
+          0.474625
+        ],
+        "p50_ms": 0.52075,
+        "p95_ms": 0.7885004
+      },
+      "current": {
+        "samples_ms": [
+          0.498125,
+          0.496042,
+          0.534666,
+          0.519916,
+          0.519458,
+          0.507291,
+          0.645708,
+          1.549791,
+          0.441167
+        ],
+        "p50_ms": 0.519458,
+        "p95_ms": 1.1881577999999995
+      },
+      "baseline_over_current_p50": 1.0024872078204592
+    },
+    "statevector/qft3_input5": {
+      "baseline": {
+        "samples_ms": [
+          0.484167,
+          0.483084,
+          0.484375,
+          0.489542,
+          0.505041,
+          0.551125,
+          0.55175,
+          0.5355,
+          0.75375
+        ],
+        "p50_ms": 0.505041,
+        "p95_ms": 0.6729499999999999
+      },
+      "current": {
+        "samples_ms": [
+          0.484292,
+          0.483208,
+          0.499584,
+          0.486125,
+          0.764625,
+          0.590417,
+          0.538833,
+          0.541834,
+          0.990458
+        ],
+        "p50_ms": 0.538833,
+        "p95_ms": 0.9001248
+      },
+      "baseline_over_current_p50": 0.9372866917950459
+    },
+    "statevector/qft3_input6": {
+      "baseline": {
+        "samples_ms": [
+          0.485042,
+          0.488209,
+          0.522291,
+          0.526834,
+          0.698792,
+          0.695334,
+          0.766,
+          0.546125,
+          0.5375
+        ],
+        "p50_ms": 0.5375,
+        "p95_ms": 0.7391168
+      },
+      "current": {
+        "samples_ms": [
+          0.487167,
+          0.500958,
+          0.641958,
+          0.701,
+          0.544625,
+          0.541125,
+          0.884625,
+          0.566125,
+          0.547625
+        ],
+        "p50_ms": 0.547625,
+        "p95_ms": 0.8111749999999999
+      },
+      "baseline_over_current_p50": 0.981511070531842
+    },
+    "statevector/qft3_input7": {
+      "baseline": {
+        "samples_ms": [
+          0.537,
+          0.538,
+          0.666584,
+          0.551459,
+          0.554542,
+          0.583959,
+          0.559042,
+          0.585833,
+          0.570417
+        ],
+        "p50_ms": 0.559042,
+        "p95_ms": 0.6342836
+      },
+      "current": {
+        "samples_ms": [
+          0.532625,
+          0.531834,
+          0.577458,
+          0.553958,
+          0.549125,
+          0.556875,
+          0.666458,
+          0.592667,
+          0.569958
+        ],
+        "p50_ms": 0.556875,
+        "p95_ms": 0.6369416
+      },
+      "baseline_over_current_p50": 1.0038913580246913
+    },
+    "transpile/ghz5": {
+      "baseline": {
+        "samples_ms": [
+          0.020375,
+          0.019375,
+          0.019083,
+          0.019125,
+          0.018875,
+          0.01925,
+          0.019125,
+          0.018708,
+          0.019083
+        ],
+        "p50_ms": 0.019125,
+        "p95_ms": 0.019975
+      },
+      "current": {
+        "samples_ms": [
+          0.019541,
+          0.0195,
+          0.018708,
+          0.018917,
+          0.019041,
+          0.018917,
+          0.018833,
+          0.01875,
+          0.019416
+        ],
+        "p50_ms": 0.018917,
+        "p95_ms": 0.0195246
+      },
+      "baseline_over_current_p50": 1.0109954009620976
+    },
+    "noisy/bell_1024_requested": {
+      "baseline": {
+        "samples_ms": [
+          75.823666,
+          90.503042,
+          84.349625,
+          100.3835,
+          72.494375,
+          57.967375,
+          45.531083,
+          74.83775,
+          66.2185
+        ],
+        "p50_ms": 74.83775,
+        "p95_ms": 96.43131679999999
+      },
+      "current": {
+        "samples_ms": [
+          84.85525,
+          82.451625,
+          77.626625,
+          89.599209,
+          64.891,
+          58.251875,
+          49.033917,
+          63.130208,
+          61.988542
+        ],
+        "p50_ms": 64.891,
+        "p95_ms": 87.7016254
+      },
+      "baseline_over_current_p50": 1.1532839685010248
+    }
+  }
+}

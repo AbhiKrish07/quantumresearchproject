@@ -1,4 +1,5 @@
 import os, sys, json, re, io, zipfile, unittest
+from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import mcp_server as M, qkd_theory as T, notes_export as N, noise_import as NI, llm
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -149,7 +150,11 @@ class Observability(unittest.TestCase):
         import yaml; dep = os.path.join(HERE, "deploy")
         for f in ("prometheus.yml", "alerts.yml", "docker-compose.observability.yml", "grafana/provisioning/datasources/prometheus.yml", "grafana/provisioning/dashboards/dashboards.yml"): yaml.safe_load(open(os.path.join(dep, f)))
         dash = json.load(open(os.path.join(dep, "grafana/dashboards/qubit-research.json"))); self.assertGreaterEqual(len(dash["panels"]), 8)
-        import ops; txt = ops.METRICS.render({"qra_engine_tier": 1, "qra_runs_saved": 1, "qra_backup_count": 0, "qra_last_backup_age_seconds": -1}); ops.METRICS.observe("/x", 200, .1); txt = ops.METRICS.render({"qra_engine_tier": 1, "qra_runs_saved": 1, "qra_backup_count": 0, "qra_last_backup_age_seconds": -1})
+        import ops, server
+        from fastapi.testclient import TestClient
+        ops.METRICS.observe("/x", 200, .1)
+        with patch.dict(os.environ, {"QRA_PUBLIC_BETA":"0", "QRA_METRICS_TOKEN":""}):
+            txt = TestClient(server.app).get("/metrics").text
         exported = set(re.findall(r"^(qra_\w+?)(?:_bucket|_sum|_count)?[{ ]", txt, re.M))
         used = set()
         for blob in [open(os.path.join(dep, "alerts.yml")).read(), json.dumps(dash)]: used |= set(re.findall(r"\b(qra_[a-z_]+?)(?:_bucket)?\b(?=[{\[ )\"]|$)", blob))

@@ -6,6 +6,7 @@ never silently counted as passed.
 """
 import os
 import unittest
+from tests.e2e.session import onboard_test_user
 from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, Error as PlaywrightError
@@ -31,6 +32,7 @@ class CrossBrowserAccessibility(unittest.TestCase):
                 page = browser.new_page(viewport={"width": 390, "height": 844})
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
+                onboard_test_user(page, self.base)
                 page.goto(self.base + "/app", wait_until="domcontentloaded")
                 page.locator("#q-home").wait_for()
                 toggle = page.locator("#sidebar-toggle")

@@ -71,7 +71,7 @@ class ProvidersPhase8(unittest.TestCase):
         self.assertEqual(kw["headers"], {"x-api-key": "test-key", "anthropic-version": "2023-06-01", "Content-Type": "application/json"})
         self.assertEqual(kw["json"], {"model": "test-model", "system": "system", "max_tokens": 123,
                                       "messages": [{"role": "user", "content": "user"}]})
-        self.assertEqual(kw["timeout"], 180)
+        self.assertEqual(kw["timeout"], self.llm.REMOTE_TIMEOUT)
 
     def test_missing_config_and_malformed_response(self):
         with self.assertRaises(self.llm.LLMError):

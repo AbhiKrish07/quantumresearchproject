@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests.e2e.session import onboard_test_user
 from contextlib import ExitStack
 from urllib.request import urlopen
 from unittest.mock import patch
@@ -27,6 +28,7 @@ class MainFlows(unittest.TestCase):
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.route("**/api/chat**", lambda route: route.fulfill(status=200, content_type="text/event-stream",
                       body='data: {"agent":"orchestrator","step":"intent","intent":"smalltalk"}\n\ndata: {"agent":"orchestrator","step":"token","text":"Hello from the research assistant."}\n\ndata: {"agent":"orchestrator","step":"final","answer":"Hello from the research assistant.","conversational":true}\n\nevent: done\ndata: {}\n\n'))
+            onboard_test_user(page, self.base)
             page.goto(self.base + "/app", wait_until="domcontentloaded")
             page.get_by_role("button", name="Collapse sidebar").click()      # desktop wording; "Hide/Show sidebar" is the mobile drawer
             page.get_by_role("button", name="Expand sidebar").wait_for()
@@ -60,6 +62,8 @@ class Track08PromptToRefinement(unittest.TestCase):
         cls.server_app = server
         cls.stack = ExitStack()
         cls.tmp = tempfile.TemporaryDirectory(prefix="qra-track08-e2e-")
+        cls.stack.enter_context(patch.object(server.db, "PATH", os.path.join(cls.tmp.name, "app.db")))
+        server.db.init()
         cls.previous_manager = jobs.manager
         cls.manager = jobs.JobManager(db_path=os.path.join(cls.tmp.name, "jobs.sqlite3"))
         jobs.manager = cls.manager
@@ -113,6 +117,85 @@ class Track08PromptToRefinement(unittest.TestCase):
         cls.stack.close()
         cls.tmp.cleanup()
 
+    def test_landing_onboarding_navigation_and_dark_pet(self):
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto(self.base + "/")
+            page.get_by_role("link", name="Start Your Research", exact=False).first.click()
+            page.get_by_role("button", name="Create account").click()
+            page.locator("#name").fill("Browser tester")
+            page.locator("#email").fill("onboard@example.com")
+            page.locator("#password").fill("test-password-123")
+            page.locator("#submit").click()
+            page.get_by_text("Choose your starting point").wait_for()
+            page.get_by_role("button", name="Open workspace").click()
+            page.locator("#q-home").wait_for()
+            page.locator("#theme-toggle").click()
+            self.assertEqual(page.locator("html").get_attribute("data-theme"), "dark")
+            self.assertIn("qubit-ghost-dark.svg", page.locator("#qpet-launch").evaluate("(el) => getComputedStyle(el, '::before').backgroundImage"))
+            page.get_by_role("link", name="Qubit Research home").click()
+            self.assertEqual(page.url.rstrip("/"), self.base)
+            browser.close()
+
+    def test_research_plan_and_route_are_visible(self):
+        import json, server, agent
+        plan = {"sub_questions": ["How is Bell fidelity measured?"], "math_concepts": ["State fidelity"], "experiment": None}
+        with patch.object(server.router, "call", return_value=("fixture", json.dumps(plan))), \
+             patch.object(agent.tools, "search_all", return_value=([], [])), sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                onboard_test_user(page, self.base)
+                page.goto(self.base + "/app", wait_until="domcontentloaded")
+                page.wait_for_function("typeof ME !== 'undefined' && ME && ME.provider_consent === 'local'")
+                page.locator("#q-home").fill("/research Explain Bell state fidelity")
+                page.locator("#send-home").click()
+                page.get_by_text("Research plan", exact=True).first.wait_for(timeout=20000)
+                page.get_by_text("Research plan", exact=True).first.click()
+                page.get_by_text("How is Bell fidelity measured?", exact=True).first.wait_for()
+                page.get_by_text("State fidelity", exact=True).first.wait_for()
+                self.assertIn("Focused explanation by default", page.locator("#thread").inner_text())
+                page.get_by_role("button", name="Edit and rerun plan").click()
+                page.locator("#plan-questions").fill("How does noise affect Bell fidelity?")
+                page.get_by_role("button", name="Run edited plan").click()
+                page.get_by_text("Research plan", exact=True).nth(1).wait_for(timeout=30000)
+                page.get_by_text("Research plan", exact=True).nth(1).click()
+                page.get_by_text("How does noise affect Bell fidelity?", exact=True).wait_for(timeout=20000)
+            finally:
+                browser.close()
+
+    def test_research_job_reconnects_after_reload(self):
+        import server
+        started, release = threading.Event(), threading.Event()
+        def work(question, mode, docs, owner, consent, plan, emit):
+            emit(agent="planner", step="plan", plan={"sub_questions":["Check Bell correlations"], "math_concepts":[]})
+            started.set()
+            if not release.wait(20): raise TimeoutError("test release")
+            emit(agent="orchestrator", step="final", answer="Bell outcomes are correlated [1].",
+                 report_evidence=[{"claim":"Bell outcomes are correlated [1].", "title":"Bell source",
+                                   "passages":["Correlated outcomes"], "basis":"Test passage"}])
+        with patch.object(server, "_research_work", work), sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                onboard_test_user(page, self.base)
+                page.goto(self.base + "/app", wait_until="domcontentloaded")
+                page.wait_for_function("typeof ME !== 'undefined' && ME && ME.provider_consent === 'local'")
+                page.locator("#q-home").fill("/research Explain Bell correlations")
+                page.locator("#send-home").click()
+                self.assertTrue(started.wait(10))
+                page.wait_for_function("!!localStorage.getItem('qr_active_job')")
+                page.reload(wait_until="domcontentloaded")
+                page.get_by_text("Background job", exact=False).first.wait_for(timeout=15000)
+                release.set()
+                page.get_by_text("Bell outcomes are correlated", exact=False).first.wait_for(timeout=15000)
+                page.locator('#tabs [data-tab="evidence"]').click()
+                page.get_by_text("Correlated outcomes", exact=True).wait_for(timeout=10000)
+            finally:
+                release.set()
+                browser.close()
+
     def test_natural_language_agent_plans_routes_refines_and_verifies(self):
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
@@ -120,7 +203,8 @@ class Track08PromptToRefinement(unittest.TestCase):
             errors, failed_responses, api_calls = [], [], []
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.on("response", lambda response: failed_responses.append(f"{response.status} {response.url}") if response.status >= 400 else None)
-            page.on("request", lambda request: api_calls.append(request.url) if "/api/" in request.url else None)
+            page.on("request", lambda request: api_calls.append(request.method + " " + request.url) if "/api/" in request.url else None)
+            onboard_test_user(page, self.base)
             page.goto(self.base + "/app", wait_until="domcontentloaded")
             page.locator('[data-mode="agent"]').first.click()
             page.locator("#q-home").fill("Create a 3-qubit GHZ state optimized for linear hardware connectivity")
@@ -152,7 +236,7 @@ class Track08PromptToRefinement(unittest.TestCase):
             page.get_by_text("depth 3 · CNOT-equivalent 2 · SWAP 0", exact=True).wait_for()
 
             self.assertIn("/api/chat?", "\n".join(api_calls), "the natural-language prompt did not reach the chat API")
-            self.assertFalse(any("/api/jobs" in url for url in api_calls), "expected the prompt UI path, not a test-only direct job injection")
+            self.assertFalse(any(url.startswith("POST ") and "/api/jobs" in url for url in api_calls), "expected the prompt UI path, not a test-only direct job injection")
             self.assertIn("planner", self.provider_calls)
             self.assertIn("structured", self.provider_calls)
             self.assertFalse(failed_responses, "API errors: " + "; ".join(failed_responses))
@@ -174,12 +258,13 @@ class ResponsiveAccessibility(unittest.TestCase):
             page = browser.new_page(viewport={"width": 390, "height": 844})
             page_errors = []
             page.on("pageerror", lambda error: page_errors.append(str(error)))
+            onboard_test_user(page, self.base)
             page.goto(self.base + "/app", wait_until="domcontentloaded")
             page.locator("#q-home").wait_for()
 
             # Navigation and starter prompts must be real keyboard controls,
             # not clickable divs that are invisible to keyboard users.
-            self.assertEqual(page.locator("button.nav").count(), 5)
+            self.assertEqual(page.locator("button.nav[data-v]").count(), 5)
             self.assertEqual(page.locator("#v-home .cards button.sc").count(), 3)
             self.assertEqual(page.locator(".nav[aria-current='page']").count(), 1)
             home_targets = page.evaluate("""() => ['#sidebar-toggle','#theme-toggle','#v-home [data-mode="chat"]',
@@ -190,6 +275,8 @@ class ResponsiveAccessibility(unittest.TestCase):
             self.assertTrue(all(x["w"] >= 40 and x["h"] >= 40 for x in home_targets), home_targets)
             page.get_by_role("button", name="Show sidebar").click()
             page.locator("#theme-toggle").press("Tab")
+            self.assertTrue(page.locator(".brand").evaluate("(e) => e === document.activeElement"))
+            page.locator(".brand").press("Tab")
             self.assertTrue(page.locator(".newb").evaluate("(e) => e === document.activeElement"))
             page.locator(".newb").press("Tab")
             self.assertTrue(page.locator(".nav[data-v='home']").evaluate("(e) => e === document.activeElement"))
@@ -281,10 +368,11 @@ class ResponsiveAccessibility(unittest.TestCase):
                 if current_theme != expected:
                     theme_button.click()
                 self.assertEqual(page.locator("html").get_attribute("data-theme"), expected)
+                page.wait_for_timeout(500)   # theme variables animate for ~320 ms; measure the settled colours
                 ratios = page.evaluate("""() => {
                   const s=getComputedStyle(document.documentElement);
-                  const lum=h=>{let x=h.trim().replace('#','');if(x.length===3)x=x.split('').map(c=>c+c).join('');
-                    const c=x.match(/../g).map(v=>Number.parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+                  const lum=h=>{let x=h.trim();let raw;if(x.startsWith('rgb')){raw=x.match(/[\d.]+/g).slice(0,3).map(Number)}else{x=x.replace('#','');if(x.length===3)x=x.split('').map(c=>c+c).join('');raw=x.match(/../g).map(v=>Number.parseInt(v,16))}
+                    const c=raw.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
                     return .2126*c[0]+.7152*c[1]+.0722*c[2]};
                   const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
                   return {primaryPage:ratio(s.getPropertyValue('--tx'),s.getPropertyValue('--bg')),

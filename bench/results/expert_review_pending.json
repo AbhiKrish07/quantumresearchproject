@@ -1,0 +1,121 @@
+{
+  "status": "pending_independent_review",
+  "expected": 18,
+  "resolved": 0,
+  "pending": [
+    {
+      "case": "barren-plateau-scope",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "barren-plateau-scope",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "false-bqp-np-premise",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "false-bqp-np-premise",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "grover-oracle-complexity",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "grover-oracle-complexity",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "hhl-output-and-caveats",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "hhl-output-and-caveats",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "noise-induced-plateau",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "noise-induced-plateau",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "parameter-shift-domain",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "parameter-shift-domain",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "qaoa-depth-claim",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "qaoa-depth-claim",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "surface-code-threshold",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "surface-code-threshold",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "vqe-variational-bound",
+      "answer": "A",
+      "reason": "two independent reviews required"
+    },
+    {
+      "case": "vqe-variational-bound",
+      "answer": "B",
+      "reason": "two independent reviews required"
+    }
+  ],
+  "exact_agreement": null,
+  "primary_pairs": 0,
+  "summaries": {
+    "A": {
+      "n": 0,
+      "means": {
+        "factuality": null,
+        "citation_entailment": null,
+        "calibration": null
+      },
+      "critical_errors": 0,
+      "critical_rate_ci95": null
+    },
+    "B": {
+      "n": 0,
+      "means": {
+        "factuality": null,
+        "citation_entailment": null,
+        "calibration": null
+      },
+      "critical_errors": 0,
+      "critical_rate_ci95": null
+    }
+  }
+}

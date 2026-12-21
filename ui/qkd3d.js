@@ -1,13 +1,20 @@
 /* QKD 3D simulator (three.js, loaded on demand). One scene per protocol/scenario with labelled components, animated photons,
    a live loss map, and the theory for each component. Numbers come from the backend run (stats/config); photon fates are drawn
    from those same probabilities, so the animation is an illustration of the run, not a separate model. */
-const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const THREE_URL='/static/vendor/three/three.module.js';
 let T=null;const loadThree=async()=>T||(T=await import(THREE_URL));
 const SCEN={lab:{name:'Research lab bench',km:0.002,env:'optical table, free-space or short patch cable',bg:0x0d1117},
  'living-room':{name:'Living-room demo',km:0.005,env:'free-space link across a room',bg:0x14110d},
  'metro-fiber':{name:'Metro fibre link',km:40,env:'telecom fibre between two city nodes (about 0.2 dB/km)',bg:0x0b1320},
  'data-center':{name:'Data-centre link',km:2,env:'short fibre inside a campus or data centre',bg:0x10131a},
  hospital:{name:'Hospital secure link',km:10,env:'fibre between a hospital and a records site',bg:0x0e1511},space:{name:'Satellite downlink (LEO)',km:1200,loss:20,env:'free-space optical link from a low-Earth-orbit satellite to a ground telescope (Micius-style)',bg:0x03060f},custom:{name:'Custom scenario',km:1,env:'user-defined',bg:0x0d1117}};
+function sceneKey(cfg){return cfg.scenario==='custom'&&cfg.scene&&SCEN[cfg.scene.environment]?cfg.scene.environment:cfg.scenario}
+function sceneInfo(cfg){
+ const base=SCEN[sceneKey(cfg)]||SCEN.lab;
+ if(cfg.scenario!=='custom'||!cfg.scene)return base;
+ return {...base,name:cfg.scene.name||'Custom link',km:cfg.scene.distance,env:'Custom scenario · '+cfg.scene.distance+' km · '+base.env};
+}
+function sceneEscape(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 const COLORS={alice:0x3f78a8,bob:0x55a06a,eve:0xd64545,loss:0xe0883a,fibre:0x8aa0a8,z:0x2a9db0,x:0xc9a227,relay:0x8a6bc4};
 const THEORY={
  space:['Satellite downlink','Loss is dominated by beam spreading (diffraction): the beam widens with distance and the ground telescope catches only a fraction. The lower atmosphere adds absorption and turbulence, and pointing jitter adds more. Typical LEO downlinks lose roughly 20–35 dB in total; the real systems run MHz pulse rates to compensate. Free space barely depolarises light, so QBER stays low even when loss is high.'],
@@ -25,18 +32,35 @@ const THEORY={
  relay:['Trusted relay node','Each link runs its own QKD. The relay decrypts the session key with the left link key and re-encrypts with the right one. It must be trusted: it sees the key. Compromised links fail the QBER gate and traffic reroutes.'],
  key:['Key use','The distilled key feeds HKDF-SHA256 and AES-256-GCM. Bob decrypts with his own copy; any bit flip in the ciphertext is rejected by the authentication tag.']};
 let S=null;
-function sprite(text,color='#e8eefc',size=1){const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.font='600 54px Inter,Arial';g.fillStyle=S.theme.text;g.textAlign='center';g.textBaseline='middle';g.shadowColor=S.theme.halo;g.shadowBlur=8;g.fillText(text,256,64);
+function sprite(text,color='#e8eefc',size=1){const c=document.createElement('canvas');c.width=512;c.height=128;const g=c.getContext('2d');g.font='600 54px Arial';const width=g.measureText(text).width;if(width>480)g.font='600 '+Math.floor(54*480/width)+'px Arial';g.fillStyle=S.theme.text;g.textAlign='center';g.textBaseline='middle';g.shadowColor=S.theme.halo;g.shadowBlur=8;g.fillText(text,256,64);
  const m=new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false});const s=new T.Sprite(m);s.scale.set(4*size,1*size,1);s.renderOrder=10;return s}
 const mat=(col,o={})=>new T.MeshStandardMaterial(Object.assign({color:col,roughness:.45,metalness:.25},o));
 function addBox(g,w,h,d,col,x=0,y=0,z=0,o={}){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(col,o));m.position.set(x,y,z);g.add(m);return m}
 function cyl(g,r,l,col,x,y,z,rot='z',o={}){const m=new T.Mesh(new T.CylinderGeometry(r,r,l,28),mat(col,o));m.position.set(x,y,z);if(rot==='z')m.rotation.z=Math.PI/2;if(rot==='x')m.rotation.x=Math.PI/2;g.add(m);return m}
-function component(id,label,pos,col,build){const g=new T.Group();g.position.set(...pos);g.userData.comp=id;build(g);g.scale.setScalar(1.45);const l=sprite(label,'',.7);l.position.set(0,2.3,0);g.add(l);S.scene.add(g);S.comps[id]=g;g.traverse(o=>{if(o.isMesh)o.userData.comp=id});return g}
-function fibre(a,b,col=COLORS.fibre,r=.07){const v=new T.Vector3(...a),w=new T.Vector3(...b),len=v.distanceTo(w);const m=new T.Mesh(new T.CylinderGeometry(r,r,len,16),new T.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:.35,transparent:true,opacity:.75}));
- m.position.copy(v.clone().add(w).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),w.clone().sub(v).normalize());S.scene.add(m);S.fibres.push({a:v,b:w,mesh:m});return m}
+function component(id,label,pos,col,build){const g=new T.Group();g.position.set(...pos);g.userData.comp=id;build(g);g.scale.setScalar(1.45);const l=sprite(label,'',.7);l.position.set(0,2.3,0);g.add(l);S.scene.add(g);S.comps[id]=g;g.traverse(o=>{if(o.isMesh){o.userData.comp=id;o.castShadow=true;o.receiveShadow=true}});return g}
+function fibre(a,b,col=COLORS.fibre,r=.07){
+ const v=new T.Vector3(...a),w=new T.Vector3(...b),len=v.distanceTo(w);
+ const routed=['metro-fiber','data-center','hospital'].includes(sceneKey(S.cfg))&&
+  ['bb84','b92'].includes(S.cfg.protocol)&&Math.abs(v.x-w.x)>4;
+ let m;
+ if(routed){
+  // A cable route through a low tray. Geometry is illustrative, not a scaled link.
+  const p=v.clone().lerp(w,.18),q=v.clone().lerp(w,.82);
+  p.y=-.85;q.y=-.85;p.z+=.35;q.z+=.35;
+  const curve=new T.CatmullRomCurve3([v,p,q,w]);S.channelCurve=curve;
+  m=new T.Mesh(new T.TubeGeometry(curve,48,r,10,false),
+   new T.MeshStandardMaterial({color:col,emissive:0x218ca5,emissiveIntensity:.45,roughness:.32,metalness:.3}));
+ }else{
+  m=new T.Mesh(new T.CylinderGeometry(r,r,len,16),new T.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:.35,transparent:true,opacity:.75}));
+  m.position.copy(v.clone().add(w).multiplyScalar(.5));
+  m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),w.clone().sub(v).normalize());
+ }
+ S.scene.add(m);S.fibres.push({a:v,b:w,mesh:m});return m
+}
 function casing(g,w,h,d,accent,x=0,y=0,z=0){const b=addBox(g,w,h,d,0xe6ecef,x,y,z,{metalness:.25,roughness:.32});addBox(g,w+.04,.14,d+.04,accent,x,y+h/2-.07,z,{emissive:accent,emissiveIntensity:.35});addBox(g,w*.62,h*.34,.05,0x1b2630,x,y+h*.08,z+d/2+.01,{roughness:.2,metalness:.4});addBox(g,w*.5,h*.2,.02,0x2c7fa8,x,y+h*.08,z+d/2+.04,{emissive:0x2c7fa8,emissiveIntensity:.55});
  for(let i=0;i<4;i++)addBox(g,w*.5,.035,.04,0x9aa7af,x,y-h*.18-i*.07,z+d/2+.01);[-1,1].forEach(sx=>{addBox(g,.16,.06,.06,0x55d68f,x+sx*w*.32,y-h*.3,z+d/2+.02,{emissive:0x55d68f,emissiveIntensity:1});[-1,1].forEach(sz=>addBox(g,.12,.1,.12,0x6b767d,x+sx*w*.4,y-h/2-.05,z+sz*d*.4))});return b}
 function polaroid(g,x,col){const ring=new T.Mesh(new T.TorusGeometry(.55,.07,12,32),mat(col,{emissive:col,emissiveIntensity:.5}));ring.position.set(x,0,0);ring.rotation.y=Math.PI/2;g.add(ring);const bar=addBox(g,.04,.9,.05,0xffffff,x,0,0);g.userData.bar=bar;return ring}
-function buildScene(cfg){const p=cfg.protocol;if(cfg.scenario==='space'&&(p==='bb84'||p==='b92'||p==='e91'))return buildSpace(cfg,p);const sc=SCEN[cfg.scenario]||SCEN.lab,len=Math.min(26,Math.max(12,8+Math.log10(sc.km*1000+10)*4)),h=len/2;S.len=len;S.fibres=[];S.nodes={};
+function buildScene(cfg){const p=cfg.protocol;if(sceneKey(cfg)==='space'&&(p==='bb84'||p==='b92'||p==='e91'))return buildSpace(cfg,p);const sc=sceneInfo(cfg),len=Math.min(26,Math.max(12,8+Math.log10(sc.km*1000+10)*4)),h=len/2;S.len=len;S.fibres=[];S.nodes={};
  const hasEve=cfg.eve>0&&p!=='qrng'&&p!=='network';
  if(p==='network'){const links=cfg.result?.links||[{status:'SECURE'},{status:'SECURE'}],mesh=cfg.result?.config?.topology==='mesh';
   const names=mesh?['Alice','Relay 1','Relay 2','Bob']:(cfg.result?.route||['Alice','Relay 1','Bob']);
@@ -52,13 +76,13 @@ function buildScene(cfg){const p=cfg.protocol;if(cfg.scenario==='space'&&(p==='b
   component('d1','Detector → 1',[0,0,6],COLORS.x,g=>{cyl(g,.7,1.6,0xeadfb8,0,0,0,'x');addBox(g,.3,.3,.3,COLORS.x,0,0,.9,{emissive:COLORS.x})});
   fibre([-h+5,0,0],[0,0,0]);fibre([0,0,0],[h-5,0,-5]);fibre([0,0,0],[0,0,5]);S.mode='qrng';S.src=new T.Vector3(-h+5,0,0);S.bs=new T.Vector3(0,0,0);S.d0=new T.Vector3(h-5,0,-5);S.d1=new T.Vector3(0,0,5);return}
  if(p==='e91'){component('src','Entangled-pair source',[0,0,0],COLORS.relay,g=>{const s=new T.Mesh(new T.SphereGeometry(.8,32,32),mat(COLORS.relay,{emissive:COLORS.relay,emissiveIntensity:.8}));g.add(s);g.userData.core=s;const r=new T.Mesh(new T.TorusGeometry(1.2,.05,8,40),mat(0xffffff,{emissive:0xffffff,emissiveIntensity:.4}));g.add(r);g.userData.ring=r});
-  component('alice','Alice: angle {0°, 22.5°, 45°}',[A[0],0,0],COLORS.alice,g=>{casing(g,1.6,1.8,1.4,COLORS.alice);polaroid(g,1,COLORS.alice);cyl(g,.4,.5,0xbfe0cc,-.1,1.2,0)});
-  component('bob','Bob: angle {22.5°, 45°, 67.5°}',[B[0],0,0],COLORS.bob,g=>{casing(g,1.6,1.8,1.4,COLORS.bob);polaroid(g,-1,COLORS.bob);cyl(g,.4,.5,0xbfe0cc,.1,1.2,0)});
+  component('alice',(cfg.scene?.sender||'Alice')+': angle {0°, 22.5°, 45°}',[A[0],0,0],COLORS.alice,g=>{casing(g,1.6,1.8,1.4,COLORS.alice);polaroid(g,1,COLORS.alice);cyl(g,.4,.5,0xbfe0cc,-.1,1.2,0)});
+  component('bob',(cfg.scene?.receiver||'Bob')+': angle {22.5°, 45°, 67.5°}',[B[0],0,0],COLORS.bob,g=>{casing(g,1.6,1.8,1.4,COLORS.bob);polaroid(g,-1,COLORS.bob);cyl(g,.4,.5,0xbfe0cc,.1,1.2,0)});
   fibre([0,0,0],A);fibre([0,0,0],B);if(hasEve)component('eve','Eve (intercept-resend)',[h/2,0,2.8],COLORS.eve,g=>{casing(g,1.3,1.2,1.2,COLORS.eve);cyl(g,.15,1.6,COLORS.eve,0,1.2,0,'y')});
   S.mode='e91';S.a=new T.Vector3(...A);S.b=new T.Vector3(...B);S.src=new T.Vector3(0,0,0);S.evePos=new T.Vector3(h/2,0,2.8);S.hasEve=hasEve;return}
  // bb84 / b92
- component('laser',p==='b92'?'Alice: source (2 states)':'Alice: source + basis',A,COLORS.alice,g=>{casing(g,1.8,1.6,1.4,COLORS.alice);cyl(g,.38,1.4,0xb9d3e8,.4,.2,0);polaroid(g,1.4,COLORS.alice);const w=new T.Mesh(new T.TorusGeometry(.5,.06,10,28),mat(COLORS.x,{emissive:COLORS.x,emissiveIntensity:.5}));w.position.set(-.5,1.1,0);g.add(w);g.userData.wheel=w});
- component('bob','Bob: basis + detectors',B,COLORS.bob,g=>{casing(g,1.8,1.6,1.4,COLORS.bob);polaroid(g,-1.4,COLORS.bob);const pbs=addBox(g,.7,.7,.7,0x88ccff,-.2,0,0,{transparent:true,opacity:.4});pbs.rotation.y=Math.PI/4;cyl(g,.35,.6,0xbfe0cc,.6,.3,0);cyl(g,.35,.6,0xeadfb8,.6,-.6,0)});
+ component('laser',p==='b92'?(cfg.scene?.sender||'Alice')+': source (2 states)':(cfg.scene?.sender||'Alice')+': source + basis',A,COLORS.alice,g=>{casing(g,1.8,1.6,1.4,COLORS.alice);cyl(g,.38,1.4,0xb9d3e8,.4,.2,0);polaroid(g,1.4,COLORS.alice);const w=new T.Mesh(new T.TorusGeometry(.5,.06,10,28),mat(COLORS.x,{emissive:COLORS.x,emissiveIntensity:.5}));w.position.set(-.5,1.1,0);g.add(w);g.userData.wheel=w});
+ component('bob',(cfg.scene?.receiver||'Bob')+': basis + detectors',B,COLORS.bob,g=>{casing(g,1.8,1.6,1.4,COLORS.bob);polaroid(g,-1.4,COLORS.bob);const pbs=addBox(g,.7,.7,.7,0x88ccff,-.2,0,0,{transparent:true,opacity:.4});pbs.rotation.y=Math.PI/4;cyl(g,.35,.6,0xbfe0cc,.6,.3,0);cyl(g,.35,.6,0xeadfb8,.6,-.6,0)});
  fibre([A[0]+1.5,0,0],[B[0]-1.5,0,0]);
  if(hasEve)component('eve','Eve (intercept-resend)',[0,0,3.4],COLORS.eve,g=>{casing(g,1.4,1.2,1.2,COLORS.eve);cyl(g,.15,1.6,COLORS.eve,0,1.2,0,'y');fibre([0,0,0],[0,0,-3.4])});
  S.mode=p;S.a=new T.Vector3(A[0]+1.5,0,0);S.b=new T.Vector3(B[0]-1.5,0,0);S.evePos=new T.Vector3(0,0,3.4);S.hasEve=hasEve}
@@ -90,8 +114,8 @@ function buildSpace(cfg,p){S.space=true;S.len=22;S.target=new T.Vector3(0,-1,0);
 /* ---------- per-scenario environments (rooms, city, data centre, hospital) ---------- */
 const ENV={lab:{bg:0xe4eaee,night:false},'living-room':{bg:0xf2e4cf,night:false},'metro-fiber':{bg:0x141f38,night:true},'data-center':{bg:0x0c1520,night:true},hospital:{bg:0xe6f3f4,night:false},custom:{bg:0xe4eaee,night:false}};
 function canvasTex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);if(rep){t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep[0],rep[1])}return t}
-function eb(w,h,d,col,x,y,z,o){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(col,o||{}));m.position.set(x,y,z);S.scene.add(m);return m}
-function plane(w,h,col,x,y,z,rx,o){const m=new T.Mesh(new T.PlaneGeometry(w,h),o?.map?new T.MeshStandardMaterial(o):mat(col,{roughness:.95,metalness:0,...(o||{})}));m.position.set(x,y,z);m.rotation.x=rx||0;S.scene.add(m);return m}
+function eb(w,h,d,col,x,y,z,o){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat(col,o||{}));m.position.set(x,y,z);m.receiveShadow=true;S.scene.add(m);return m}
+function plane(w,h,col,x,y,z,rx,o){const m=new T.Mesh(new T.PlaneGeometry(w,h),o?.map?new T.MeshStandardMaterial(o):mat(col,{roughness:.95,metalness:0,...(o||{})}));m.position.set(x,y,z);m.rotation.x=rx||0;m.receiveShadow=true;S.scene.add(m);return m}
 function windowsTex(){return canvasTex(128,256,(g,w,h)=>{g.fillStyle='#0f1830';g.fillRect(0,0,w,h);for(let y=6;y<h;y+=14)for(let x=6;x<w;x+=14){if(Math.random()<.42){g.fillStyle=Math.random()<.2?'#ffd98a':'#9fc8ff';g.fillRect(x,y,7,8)}}})}
 function buildEnv(key){const e=ENV[key]||ENV.lab;S.env=e;S.anim=[];S.scene.background=new T.Color(e.bg);S.scene.fog=new T.Fog(e.bg,45,120);const FY=-1.2;
  if(key==='living-room'){plane(140,90,0,0,FY,0,-Math.PI/2,{map:canvasTex(256,256,(g,w,h)=>{for(let i=0;i<8;i++){g.fillStyle=['#b98f62','#c19a6e','#b08659','#bf9468'][i%4];g.fillRect(0,i*32,w,31)}},[10,7]),roughness:.7});
@@ -124,9 +148,9 @@ function buildEnv(key){const e=ENV[key]||ENV.lab;S.env=e;S.anim=[];S.scene.backg
   const leds=[];[-26,26].forEach(x=>{eb(6,13,5,0x37424d,x,FY+5.5,-9);for(let k=0;k<5;k++){const l=eb(4.2,.3,.05,[0x3ddc97,0x4fb3ff][k%2],x,FY+2+k*2,-6.45,{emissive:[0x3ddc97,0x4fb3ff][k%2],emissiveIntensity:1});leds.push(l)}});
   const mon=eb(8,5,.4,0x111820,0,9,-15.5);const sc=eb(7.4,4.4,.1,0x0e3a4a,0,9,-15.2,{emissive:0x1a8fa8,emissiveIntensity:.7});S.anim.push((c)=>{leds.forEach((l,i)=>l.material.emissiveIntensity=.3+.8*Math.abs(Math.sin(c*2+i)));sc.material.emissiveIntensity=.5+.25*Math.sin(c*1.3)});
   for(let i=-2;i<=2;i++)eb(8,.3,3,0xffffff,i*14,26,-4,{emissive:0xffffff,emissiveIntensity:.8})}}
-function budget(cfg){const st=cfg.result?.stats||{},c=cfg.result?.config||{},loss=Number(c.loss_db??cfg.body?.loss_db??0),eff=Number(c.detector_efficiency??cfg.body?.detector_efficiency??1),dark=Number(c.dark_count??0),
- effDb=eff>0?-10*Math.log10(eff):99,T0=Math.pow(10,-loss/10)*eff,sc=SCEN[cfg.scenario]||SCEN.lab;
- return {loss,eff,effDb,T:T0,dark,rows:[['Source → fibre coupling','not modelled (0 dB)'],['Fibre / free-space channel',loss.toFixed(2)+' dB  '+(cfg.scenario==='space'?'(satellite downlink: beam spreading dominates, plus atmosphere and pointing)':'(scenario: '+sc.km+' km ≈ '+(sc.km*0.2).toFixed(1)+' dB at 0.2 dB/km)')],['Detector efficiency η',(eff*100).toFixed(0)+'%  ('+effDb.toFixed(2)+' dB)'],['Dark counts',dark?dark.toExponential(1)+' per pulse (adds random errors)':'0'],['Total detection probability',(T0*100).toFixed(2)+'%']]}}
+function budget(cfg){const st=cfg.result?.stats||{},c=cfg.result?.config||{},loss=cfg.protocol==='bb84'?Number(c.loss_db??cfg.body?.loss_db??0):0,eff=cfg.protocol==='bb84'?Number(c.detector_efficiency??cfg.body?.detector_efficiency??1):1,dark=Number(c.dark_count??0),
+ effDb=eff>0?-10*Math.log10(eff):99,T0=Math.pow(10,-loss/10)*eff,sc=sceneInfo(cfg);
+ return {loss,eff,effDb,T:T0,dark,rows:[['Source → fibre coupling','not modelled (0 dB)'],['Fibre / free-space channel',loss.toFixed(2)+' dB  '+(sceneKey(cfg)==='space'?'(satellite downlink: beam spreading dominates, plus atmosphere and pointing)':'(scenario: '+sc.km+' km ≈ '+(sc.km*0.2).toFixed(1)+' dB at 0.2 dB/km)')],['Detector efficiency η',(eff*100).toFixed(0)+'%  ('+effDb.toFixed(2)+' dB)'],['Dark counts',dark?dark.toExponential(1)+' per pulse (adds random errors)':'0'],['Total detection probability',(T0*100).toFixed(2)+'%']]}}
 function spawn(){const c=S.cfg,st=c.result?.stats||{},bud=S.bud;if(S.mode==='network'||S.mode==='qrng')return;
  const lost=Math.random()>Math.min(1,bud.T),sift=Math.random()<.5,eve=S.hasEve&&Math.random()<Math.min(1,c.eve),qb=Number(st.qber??(eve?.25:(c.noise||0)*2/3)),err=Math.random()<(eve?Math.max(qb,.25):qb)*(S.mode==='e91'?1:1);
  const p=new T.Mesh(new T.SphereGeometry(.17,12,12),new T.MeshBasicMaterial({color:Math.random()<.5?COLORS.z:COLORS.x}));p.userData={off:lost?(Math.random()<.5?-1:1)*(1.2+Math.random()*2.2):(Math.random()-.5)*.5,t:0,lost,lostAt:.15+Math.random()*.7,sift,eve,err,eveDone:false,speed:.16+Math.random()*.02,col:p.material.color.getHex(),dead:false};
@@ -141,7 +165,7 @@ function tick(dt){const sp=S.speed;S.cnt.clock+=dt;
   S.photons=S.photons.filter(p=>{const u=p.userData;u.t+=dt*sp*u.speed;const t=u.t;
    if(S.mode==='e91'){const from=S.src||S.a.clone().multiplyScalar(0),to=u.side<0?S.a:S.b;p.position.lerpVectors(from,to,Math.min(t,1));if(S.space)p.position.z+=u.off*t*t;
      if(S.hasEve&&u.side>0&&u.eve&&!u.eveDone&&t>.5){u.eveDone=true;burst(S.evePos,COLORS.eve);S.cnt.eve++;p.material.color.setHex(COLORS.eve)}}
-   else{p.position.lerpVectors(S.a,S.b,Math.min(t,1));if(S.space)p.position.z+=u.off*t*t;if(S.hasEve&&u.eve&&!u.eveDone&&t>.5){u.eveDone=true;S.cnt.eve++;burst(S.evePos,COLORS.eve);p.material.color.setHex(COLORS.eve)}}
+   else{if(S.channelCurve)p.position.copy(S.channelCurve.getPointAt(Math.min(t,1)));else p.position.lerpVectors(S.a,S.b,Math.min(t,1));if(S.space)p.position.z+=u.off*t*t;if(S.hasEve&&u.eve&&!u.eveDone&&t>.5){u.eveDone=true;S.cnt.eve++;burst(S.evePos,COLORS.eve);p.material.color.setHex(COLORS.eve)}}
    if(u.lost&&t>u.lostAt){burst(p.position,COLORS.loss);S.cnt.lost++;const bin=Math.min(9,Math.floor(u.lostAt*10));S.bins[bin]++;S.scene.remove(p);return false}
    if(t>=1){const to=u.side<0?S.a:S.b;if(!u.side||u.side>0){S.cnt.detected++;if(S.mode!=='e91'&&!u.sift)S.cnt.discarded++;else{S.cnt.sifted++;if(u.err){S.cnt.err++}}}burst(to,!u.sift&&S.mode!=='e91'?0x7f8a99:u.err?COLORS.eve:COLORS.bob);S.scene.remove(p);return false}return true})}
  S.fx=S.fx.filter(g=>{g.userData.life+=dt*2.4;g.scale.setScalar(1+g.userData.life*3);g.material.opacity=Math.max(0,.9-g.userData.life);if(g.userData.life>=1){S.scene.remove(g);return false}return true});
@@ -156,14 +180,14 @@ function hud(){const c=S.cnt,el=S.hudEl;if(!el)return;const r=S.cfg.result?.stat
  S.mode==='qrng'?`<b>Bits</b> ${c.detected} · ones ${c.detected?(c.ones/c.detected*100).toFixed(1):'—'}%<br><code>${S.bits||''}</code>`:
  `<div class="q3-cnt"><span>sent <b>${c.sent}</b></span><span>lost <b>${c.lost}</b></span><span>Eve hits <b>${c.eve}</b></span><span>detected <b>${c.detected}</b></span><span>sifted <b>${c.sifted}</b></span><span>errors <b>${c.err}</b></span><span>live QBER <b>${c.sifted?(c.err/c.sifted*100).toFixed(1):'—'}%</b></span></div><div class="q3-loss"><small>where photons were lost along the channel (left → right)</small><div>${bars}</div></div>${r.qber!==undefined?`<small>Backend run: QBER ${(r.qber*100).toFixed(1)}% · sifted ${r.sifted??'—'} · ${r.decision||''}</small>`:''}`}
 function showTheory(id){const box=S.theoryEl;if(!box)return;const map={laser:'laser',alice:S.mode==='e91'?'src':'basis',bob:'bob',eve:'eve',bs:'qrng',d0:'qrng',d1:'qrng',src:'src'};let key=map[id]||(id&&id.startsWith('n')?'relay':'fibre');if(S.mode==='b92'&&id==='laser')key='b92';if(S.space&&id==='laser')key='space';const t=THEORY[key]||THEORY.fibre;box.innerHTML=`<h5>${t[0]}</h5><p>${t[1]}</p>`;Object.entries(S.comps).forEach(([k,g])=>g.traverse(o=>{if(o.isMesh&&o.material.emissive)o.material.emissiveIntensity=(k===id?1:o.material.userData?.base??o.material.emissiveIntensity)}))}
-function layoutHtml(cfg){const sc=SCEN[cfg.scenario]||SCEN.lab,b=budget(cfg);S.bud=b;const items=({bb84:['laser','fibre','eve','bob','sift','post','key'],b92:['b92','fibre','eve','bob','sift','post'],e91:['src','chsh','eve','sift','post'],qrng:['qrng'],network:['relay','key']})[cfg.protocol]||['laser'];
- if(cfg.scenario==='space'&&items.includes('fibre'))items.unshift('space');
- return `<div class="q3"><div class="q3-top"><b>${sc.name}</b><span>${sc.env}</span><span class="q3-live"><i></i>LIVE SIMULATION</span><div class="q3-ctl"><button class="btn" data-q="pause">Pause</button><button class="btn" data-q="slow">0.5×</button><button class="btn on" data-q="norm">1×</button><button class="btn" data-q="fast">2×</button><button class="btn" data-q="reset">Reset view</button></div></div>
+function layoutHtml(cfg){const sc=sceneInfo(cfg),b=budget(cfg);S.bud=b;const items=({bb84:['laser','fibre','eve','bob','sift','post','key'],b92:['b92','fibre','eve','bob','sift','post'],e91:['src','chsh','eve','sift','post'],qrng:['qrng'],network:['relay','key']})[cfg.protocol]||['laser'];
+ if(sceneKey(cfg)==='space'&&items.includes('fibre'))items.unshift('space');
+ return `<div class="q3"><div class="q3-top"><b>${sceneEscape(sc.name)}</b><span>${sceneEscape(sc.env)}</span><span class="q3-live"><i></i>LIVE SIMULATION</span><div class="q3-ctl"><button class="btn" data-q="pause">Pause</button><button class="btn" data-q="slow">0.5×</button><button class="btn on" data-q="norm">1×</button><button class="btn" data-q="fast">2×</button><button class="btn" data-q="reset">Reset view</button><button class="btn" data-q="save">Save render</button></div></div>
  <div class="q3-view"><canvas></canvas><div class="q3-hud"></div><div class="q3-legend"><span><i style="background:#2a9db0"></i>photon</span><span><i style="background:#e0883a"></i>lost</span><span><i style="background:#d64545"></i>Eve / error</span><span><i style="background:#55a06a"></i>detected</span></div><div class="q3-hint">drag to orbit · scroll to zoom · click a component</div></div>
- <div class="q3-side"><div class="q3-theory"></div><div class="q3-budget"><h5>Where the loss happens</h5><table>${b.rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><small>Loss and detector efficiency are applied in the simulation; coupling and source effects are not modelled.</small></div>
+ <div class="q3-side"><div class="q3-theory"></div><div class="q3-budget"><h5>Where the loss happens</h5><table>${b.rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><small>BB84 applies configured loss and detector efficiency. Other protocols use ideal detection. The scene is illustrative and not to scale.</small></div>
  <div class="q3-steps"><h5>Theory by stage</h5>${items.map(k=>`<details><summary>${THEORY[k][0]}</summary><p>${THEORY[k][1]}</p></details>`).join('')}</div></div></div>`}
 const CSS=`@keyframes q3up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}@keyframes q3pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--teal) 55%,transparent)}50%{box-shadow:0 0 0 6px transparent}}@keyframes q3shine{from{background-position:-200% 0}to{background-position:200% 0}}
-.q3{display:grid;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);gap:12px;margin-top:4px}.q3>*{animation:q3up .45s cubic-bezier(.2,.8,.2,1) both}.q3>:nth-child(2){animation-delay:.06s}.q3>:nth-child(3){animation-delay:.12s}
+.q3{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:4px}.q3>*{animation:q3up .45s cubic-bezier(.2,.8,.2,1) both}.q3>:nth-child(2){animation-delay:.06s}.q3>:nth-child(3){animation-delay:.12s}
 .q3-top{grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}.q3-top b{font-size:14px;font-weight:600;color:var(--tx)}.q3-top span{color:var(--mut);font-size:12px}
 .q3-live{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.08em;color:var(--teal);font-weight:700}.q3-live i{width:8px;height:8px;border-radius:50%;background:var(--teal);animation:q3pulse 1.6s infinite}.q3-live.off i{animation:none;background:var(--mut)}
 .q3-ctl{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}.q3-ctl .btn{padding:5px 11px;font-size:12px}.q3-ctl .btn.on{background:var(--btn);color:var(--btntx);border-color:transparent}
@@ -172,26 +196,28 @@ const CSS=`@keyframes q3up{from{opacity:0;transform:translateY(8px)}to{opacity:1
 .q3-loss small{display:block;margin:7px 0 3px;color:var(--mut)}.q3-loss div{display:flex;align-items:flex-end;gap:3px;height:36px}.q3-loss i{flex:1;background:linear-gradient(180deg,#e0883a,#c76a1f);border-radius:3px 3px 0 0;min-height:2px;transition:height .35s cubic-bezier(.2,.8,.2,1)}
 .q3-hint{position:absolute;top:10px;right:12px;font-size:11px;color:var(--mut);background:color-mix(in srgb,var(--panel) 85%,transparent);padding:3px 9px;border-radius:7px;border:1px solid var(--line)}
 .q3-legend{position:absolute;top:10px;left:12px;display:flex;gap:10px;font-size:11px;color:var(--tx);background:color-mix(in srgb,var(--panel) 85%,transparent);padding:4px 10px;border-radius:7px;border:1px solid var(--line)}.q3-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
-.q3-side{display:flex;flex-direction:column;gap:10px;max-height:540px;overflow:auto;padding-right:2px}.q3-side h5{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--tx)}.q3-theory,.q3-budget,.q3-steps{border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12.5px;background:var(--panel)}.q3-theory{border-left:3px solid var(--teal)}.q3-theory h5,.q3-theory p{animation:q3up .35s both}.q3-theory p{animation-delay:.05s}
+.q3-side{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:start;gap:10px;max-height:none;overflow:visible;padding-right:2px}.q3-side h5{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--tx)}.q3-theory,.q3-budget,.q3-steps{border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:12.5px;background:var(--panel)}.q3-theory{border-left:3px solid var(--teal)}.q3-theory h5,.q3-theory p{animation:q3up .35s both}.q3-theory p{animation-delay:.05s}
 .q3-budget table{width:100%;border-collapse:collapse}.q3-budget td{padding:4px 0;vertical-align:top;border-bottom:1px solid var(--line)}.q3-budget tr:last-child td{border:0;font-weight:600;color:var(--teal)}.q3-budget td:first-child{color:var(--mut);padding-right:10px}.q3-budget small{display:block;margin-top:6px;color:var(--mut)}
 .q3-steps details{margin:5px 0;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--soft)}.q3-steps summary{cursor:pointer;font-weight:500}.q3-steps p,.q3-theory p{margin:6px 0 2px;line-height:1.5;color:var(--mut)}.q3-steps details[open]{animation:q3up .25s both}
 @media(max-width:1180px){.q3{grid-template-columns:1fr}.q3-side{max-height:none}.q3-view{height:460px}}@media(prefers-reduced-motion:reduce){.q3 *{animation:none!important}}`;
 function addCss(){if(document.getElementById('q3css'))return;const s=document.createElement('style');s.id='q3css';s.textContent=CSS;document.head.appendChild(s)}
 window.QKD3D={SCEN,async mount(host,cfg){addCss();this.dispose();host.innerHTML='<div class="card"><div class="skel"></div><p>Loading the 3D engine…</p></div>';
  try{await loadThree()}catch(e){host.innerHTML='<div class="errbox"><b>3D engine could not load</b><p>Check your connection (three.js is loaded from a CDN). The Results tab still has every number.</p></div>';return}
- const cs=getComputedStyle(document.documentElement),cv=n=>cs.getPropertyValue(n).trim()||'#888',dark=document.documentElement.dataset.theme==='dark',isSpace=cfg.scenario==='space'&&['bb84','b92','e91'].includes(cfg.protocol);
- S={theme:(()=>{const night=isSpace||(ENV[cfg.scenario]||{}).night;return{text:night?'#f2f6ff':'#1d2a30',halo:night?'#000000':'#ffffff'}})(),cfg,comps:{},fibres:[],photons:[],fx:[],cnt:{sent:0,lost:0,eve:0,detected:0,sifted:0,discarded:0,err:0,ones:0,clock:0},bins:Array(10).fill(0),speed:1,paused:false};host.innerHTML=layoutHtml(cfg);
+ const cs=getComputedStyle(document.documentElement),cv=n=>cs.getPropertyValue(n).trim()||'#888',dark=document.documentElement.dataset.theme==='dark',isSpace=sceneKey(cfg)==='space'&&['bb84','b92','e91'].includes(cfg.protocol);
+ S={theme:(()=>{const night=isSpace||(ENV[sceneKey(cfg)]||{}).night;return{text:night?'#f2f6ff':'#1d2a30',halo:night?'#000000':'#ffffff'}})(),cfg,comps:{},fibres:[],photons:[],fx:[],cnt:{sent:0,lost:0,eve:0,detected:0,sifted:0,discarded:0,err:0,ones:0,clock:0},bins:Array(10).fill(0),speed:1,paused:false};host.innerHTML=layoutHtml(cfg);
  const view=host.querySelector('.q3-view'),canvas=view.querySelector('canvas');S.hudEl=view.querySelector('.q3-hud');S.theoryEl=host.querySelector('.q3-theory');
- const r=new T.WebGLRenderer({canvas,antialias:true});r.setPixelRatio(Math.min(2,devicePixelRatio||1));S.r=r;S.scene=new T.Scene();S.scene.background=new T.Color(0x03060f);
- S.scene.add(new T.AmbientLight(0xffffff,isSpace?.35:(ENV[cfg.scenario]||{}).night?.75:1.0));const dl=new T.DirectionalLight(0xffffff,isSpace?.5:dark?1:1.2);dl.position.set(8,14,10);S.scene.add(dl);
- if(!isSpace)buildEnv(cfg.scenario||'lab');
+ const r=new T.WebGLRenderer({canvas,antialias:true});r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.setPixelRatio(Math.min(2,devicePixelRatio||1));S.r=r;S.scene=new T.Scene();S.scene.background=new T.Color(0x03060f);
+ S.scene.add(new T.AmbientLight(0xffffff,isSpace?.35:(ENV[sceneKey(cfg)]||{}).night?.75:1.0));const dl=new T.DirectionalLight(0xffffff,isSpace?.5:dark?1:1.2);dl.position.set(8,20,10);dl.castShadow=true;dl.shadow.mapSize.set(1024,1024);Object.assign(dl.shadow.camera,{left:-30,right:30,top:25,bottom:-25,near:1,far:90});dl.shadow.camera.updateProjectionMatrix();dl.shadow.bias=-.0005;S.scene.add(dl);
+ if(!isSpace)buildEnv(sceneKey(cfg)||'lab');
  buildScene(cfg);S.target=S.target||new T.Vector3(0,0,0);S.cam=new T.PerspectiveCamera(48,1,.1,200);S.orb=S.orb||{th:-.35,ph:.95,d:Math.max(22,S.len*1.25)};S.orb0={...S.orb};S.orbBase={...S.orb};S.intro=0;
- const place=()=>{const o=S.orb;S.cam.position.set(o.d*Math.sin(o.ph)*Math.sin(o.th),o.d*Math.cos(o.ph),o.d*Math.sin(o.ph)*Math.cos(o.th));S.cam.position.add(S.target);S.cam.lookAt(S.target)};S.place=place;place();
- const fit=()=>{const w=view.clientWidth,h=view.clientHeight;r.setSize(w,h,false);S.cam.aspect=w/h;S.cam.updateProjectionMatrix()};fit();S.ro=new ResizeObserver(fit);S.ro.observe(view);
+ const place=()=>{const o=S.orb,d=o.d*Math.max(1,1.35/(S.cam.aspect||1));S.cam.position.set(d*Math.sin(o.ph)*Math.sin(o.th),d*Math.cos(o.ph),d*Math.sin(o.ph)*Math.cos(o.th));S.cam.position.add(S.target);S.cam.lookAt(S.target)};S.place=place;place();
+ const fit=()=>{const w=view.clientWidth,h=view.clientHeight;r.setSize(w,h,false);S.cam.aspect=Math.max(1,w)/Math.max(1,h);S.cam.updateProjectionMatrix();place()};fit();S.ro=new ResizeObserver(fit);S.ro.observe(view);
  let drag=null;canvas.onpointerdown=e=>{S.touched=true;drag={x:e.clientX,y:e.clientY,th:S.orb.th,ph:S.orb.ph,moved:false};canvas.setPointerCapture(e.pointerId)};canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>3)drag.moved=true;S.orb.th=drag.th-dx*.006;S.orb.ph=Math.max(.2,Math.min(1.5,drag.ph-dy*.006));place()};
  canvas.onpointerup=e=>{if(drag&&!drag.moved){const rc=canvas.getBoundingClientRect(),ray=new T.Raycaster();ray.setFromCamera(new T.Vector2(((e.clientX-rc.left)/rc.width)*2-1,-((e.clientY-rc.top)/rc.height)*2+1),S.cam);const hit=ray.intersectObjects(S.scene.children,true).find(h=>h.object.userData.comp);showTheory(hit?hit.object.userData.comp:null)}drag=null};
  canvas.onwheel=e=>{e.preventDefault();S.orb.d=Math.max(8,Math.min(60,S.orb.d*(1+Math.sign(e.deltaY)*.08)));place()};
- host.querySelector('.q3-ctl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.q;if(k==='pause'){S.paused=!S.paused;b.textContent=S.paused?'Play':'Pause';host.querySelector('.q3-live').classList.toggle('off',S.paused)}if(k==='slow')S.speed=.5;if(k==='norm')S.speed=1;if(k==='fast')S.speed=2;if(k==='reset'){Object.assign(S.orb,S.orb0);S.touched=false;S.intro=0;place()}if(k==='slow'||k==='norm'||k==='fast')host.querySelectorAll('.q3-ctl [data-q=slow],.q3-ctl [data-q=norm],.q3-ctl [data-q=fast]').forEach(x=>x.classList.toggle('on',x===b))};
+ host.querySelector('.q3-ctl').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.q;if(k==='pause'){S.paused=!S.paused;b.textContent=S.paused?'Play':'Pause';host.querySelector('.q3-live').classList.toggle('off',S.paused)}if(k==='slow')S.speed=.5;if(k==='norm')S.speed=1;if(k==='fast')S.speed=2;if(k==='save'){r.render(S.scene,S.cam);canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='qubit-communication-scene.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},'image/png');return}if(k==='reset'){Object.assign(S.orb,S.orb0);S.touched=false;S.intro=0;place()}if(k==='slow'||k==='norm'||k==='fast')host.querySelectorAll('.q3-ctl [data-q=slow],.q3-ctl [data-q=norm],.q3-ctl [data-q=fast]').forEach(x=>x.classList.toggle('on',x===b))};
  showTheory(cfg.protocol==='e91'?'src':cfg.protocol==='qrng'?'bs':cfg.protocol==='network'?'n1':'laser');
  let last=performance.now(),hudT=0;const loop=now=>{if(!host.isConnected||!S||S.r!==r){r.dispose();return}const dt=Math.min(.05,(now-last)/1000);last=now;if(!S.paused){tick(dt);anim(dt)}hudT+=dt;if(hudT>.25){hudT=0;hud()}r.render(S.scene,S.cam);S.raf=requestAnimationFrame(loop)};S.raf=requestAnimationFrame(loop)},
- dispose(){if(S){cancelAnimationFrame(S.raf);S.ro?.disconnect();S.r?.dispose();S=null}}};
+ dispose(){if(S){cancelAnimationFrame(S.raf);S.ro?.disconnect();
+  S.scene?.traverse(o=>{o.geometry?.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(m=>{if(m){m.map?.dispose();m.dispose()}})});
+  S.r?.dispose();S=null}}};

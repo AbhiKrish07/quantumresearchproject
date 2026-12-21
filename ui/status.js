@@ -1,0 +1,2 @@
+async function check(){const el=document.querySelector('#status');el.textContent='Checking application availability…';try{const r=await fetch('/api/health',{cache:'no-store'});const j=await r.json();el.textContent=r.ok&&j.ok?'Application server is responding.':'Application server is unavailable.'}catch{el.textContent='Unable to reach the application server.'}}
+document.querySelector('#retry').onclick=check;check();

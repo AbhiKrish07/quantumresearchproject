@@ -34,8 +34,8 @@ html[data-theme=dark] #v-home{background:radial-gradient(ellipse at 50% 25%,#154
 
 /* Calm, low-chrome product surfaces. */
 :root{--bg:#fafbf9;--side:#f5f7f3;--panel:#fff;--soft:#f3f5f1;--soft2:#e9ede7;--line:#e1e6df;--tx:#202721;--mut:#68736a;--btn:#344a39;--btntx:#fff;--teal:#55765a;--tealbg:#edf3e8;--blue:#405b73;--bluebg:#edf2f6;--ok:#145c3a;--warn:#825200;--bad:#bf2525;--orange:#98400f;--gate:#f1f3ef;--gateb:#cbd4ca;--bar:#657c64;--bar2:#d6dfd3;--lime:#b9d987;--sh:0 1px 2px rgba(25,38,27,.035),0 5px 18px rgba(25,38,27,.035)}
-html[data-theme=dark]{--bg:#121512;--side:#101310;--panel:#191d19;--soft:#1e231e;--soft2:#282e28;--line:#2b332c;--tx:#e8eee8;--mut:#9aa69b;--btn:#c4df9a;--btntx:#202b1b;--teal:#a5c584;--tealbg:#253222;--blue:#9bb8cf;--bluebg:#202b32;--gate:#222822;--gateb:#4b594b;--bar:#b3ce8f;--bar2:#3d493a;--lime:#c4df85;--sh:0 1px 2px rgba(0,0,0,.2),0 6px 20px rgba(0,0,0,.16)}
-html,body{transition:background .16s ease,color .16s ease}
+html[data-theme=dark]{--bg:#121512;--side:#101310;--panel:#191d19;--soft:#1e231e;--soft2:#282e28;--line:#2b332c;--tx:#e8eee8;--mut:#9aa69b;--btn:#c4df9a;--btntx:#202b1b;--teal:#a5c584;--tealbg:#253222;--blue:#9bb8cf;--bluebg:#202b32;--gate:#222822;--gateb:#4b594b;--bar:#b3ce8f;--bar2:#3d493a;--lime:#c4df85;--bad:#ff9a9a;--sh:0 1px 2px rgba(0,0,0,.2),0 6px 20px rgba(0,0,0,.16)}
+
 aside{background:var(--side);border-color:var(--line)}.brand{padding-bottom:10px}.newb{border-radius:9px;background:var(--panel);border-color:var(--line);color:var(--tx)}.newb:hover{background:var(--soft);filter:none}
 .nav{border-radius:7px}.nav.on{background:var(--soft2);border-color:transparent;box-shadow:none;color:var(--tx)}.nav svg{color:var(--mut)}.acct{border-color:transparent;background:transparent}.acct:hover{background:var(--soft)}
 .nav-group{position:relative}.nav-group>.nav{justify-content:flex-start}.nav-group>.nav span:first-of-type{flex:1}.nav-caret{font-size:15px;color:var(--mut);margin-left:auto}.nav-menu{display:grid;gap:3px;margin:3px 0 7px 18px;padding:4px;border-left:1px solid var(--line)}.nav-sub{display:grid;gap:2px;text-align:left;border:0;background:transparent;border-radius:7px;padding:8px 9px;color:var(--mut);font:inherit;cursor:pointer}.nav-sub b{font:inherit;font-weight:400}.nav-sub:hover{background:var(--soft);color:var(--tx)}.nav-sub small{font-size:10px;color:inherit}
@@ -103,3 +103,137 @@ body:has(#v-comm.on) .comm-explainer{display:block;position:fixed;right:24px;top
 body:has(#v-comm.on) .comm-intro{padding-right:340px;max-width:1500px;margin-inline:auto}body:has(#v-comm.on) .comm-explainer{width:300px}body:has(#v-comm.on) .comm-intro h3{max-width:980px;font-size:clamp(28px,3.2vw,48px);line-height:1.08}body:has(#v-comm.on) .comm-console{margin-top:24px;padding:20px}.comm-console .comm-controls{gap:16px 14px}.comm-console .comm-stage-board{margin-top:20px;margin-bottom:18px}.comm-console>.btn{margin-right:12px}@media(max-width:1150px){body:has(#v-comm.on) .comm-intro{padding-right:0}body:has(#v-comm.on) .comm-explainer{width:auto}}
 /* Communication simulator follows the circuit simulator's tab and output layout. */
 .comm-intro{max-width:none}.comm-controls{grid-template-columns:repeat(4,minmax(150px,1fr))}.comm-rtabs{overflow:auto;scrollbar-width:thin}.comm-run-result{min-height:340px;margin:0 0 22px;border-top:0;border-radius:0 0 10px 10px;background:var(--panel);box-shadow:none}.comm-run-result .card{margin:0 0 12px}.comm-run-result .hh h4{margin:0}.comm-world{padding:20px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(160deg,var(--panel),color-mix(in srgb,var(--teal) 12%,var(--panel)));overflow:hidden}.comm-world-perspective{height:270px;display:grid;place-items:center;perspective:800px;cursor:grab;touch-action:pan-y}.comm-world-perspective:active{cursor:grabbing}.comm-world-stage{display:flex;align-items:center;width:min(880px,95%);transform:rotateX(16deg) rotateY(var(--rotation));transform-style:preserve-3d;transition:transform .1s}.comm-world-node{width:145px;min-width:90px;height:125px;display:grid;place-content:center;text-align:center;gap:4px;background:var(--panel);border:2px solid var(--teal);border-radius:18px;box-shadow:12px 16px 0 color-mix(in srgb,var(--teal) 18%,transparent),0 25px 40px color-mix(in srgb,var(--tx) 14%,transparent);transform:translateZ(35px)}.comm-world-node.source{border-color:#b6d75b}.comm-world-node i{font-size:28px;font-style:normal;color:var(--teal)}.comm-world-node small,.comm-visual-note{font-size:11px;color:var(--mut)}.comm-world-link{height:3px;flex:1;min-width:30px;position:relative;background:var(--teal)}.comm-world-link em{position:absolute;top:-6px;left:0;width:14px;height:14px;border-radius:50%;background:#bcdf67;box-shadow:0 0 14px #bcdf67;animation:photon-travel 2.4s linear infinite}.comm-metrics{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.comm-plot{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:12px 0}.comm-plot>div{display:grid;grid-template-columns:minmax(80px,1fr) minmax(120px,4fr) 65px;align-items:center;gap:10px;font-size:12px}.comm-plot i{display:block;height:14px;background:var(--soft);border-radius:8px;overflow:hidden}.comm-plot i b{display:block;height:100%;background:var(--teal);border-radius:8px}.comm-plot strong{text-align:right}.comm-table-wrap{overflow:auto;max-height:400px}.comm-table{border-collapse:collapse;width:100%;font-size:12px}.comm-table th,.comm-table td{text-align:left;white-space:nowrap;padding:8px 10px;border-bottom:1px solid var(--line)}.comm-table th{position:sticky;top:0;background:var(--panel)}.comm-corr{display:flex;justify-content:space-between;gap:15px;padding:9px 0;border-bottom:1px solid var(--line)}.comm-run-result pre.circ{white-space:pre-wrap;overflow:auto;max-height:400px}@media(max-width:800px){.comm-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.comm-world-node{width:95px;height:105px}}@media(max-width:500px){.comm-controls{grid-template-columns:1fr}.comm-world-node{min-width:65px;width:65px;height:90px;padding:4px;font-size:11px}.comm-world-node i{font-size:20px}.comm-world-node small{font-size:9px}.comm-world-link{min-width:15px}}
+
+/* Visible progress survives trace updates and respects reduced motion. */
+a.brand{color:var(--tx);text-decoration:none}
+a.brand:hover{color:var(--teal)}
+.agent-phase.active i{border:2px solid var(--soft2);border-top-color:var(--teal);animation:spin .9s linear infinite}
+.running-step .ic.run{border-top-color:var(--teal)}
+html[data-theme=dark] .qpet-launch:before,html[data-theme=dark] .qpet-head:before{background-image:url('/static/qubit-ghost-dark.svg')}
+@media(prefers-reduced-motion:reduce){.agent-phase.active i,.running-step .ic.run{animation:none;border-color:var(--teal)}}
+/* Completed trace rows suppress entrance effects, while active indicators keep moving. */
+.turn .running-step .ic.run,.turn .agent-phase.active i{animation:spin .9s linear infinite!important}
+@media(prefers-reduced-motion:reduce){.turn .running-step .ic.run,.turn .agent-phase.active i{animation:none!important}}
+
+.plan-details { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.plan-details summary { cursor: pointer; font-weight: 600; }
+.plan-details ul { margin: 6px 0 10px; padding-left: 20px; }
+.plan-details p { color: var(--mut); margin: 6px 0; }
+.plan-editor { width: min(520px, calc(100% - 32px)); max-height: 90vh; overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--tx); padding: 24px; }
+.plan-editor::backdrop { background: rgba(0,0,0,.48); }
+.plan-editor h2 { margin: 0 0 8px; }
+.plan-editor p { color: var(--mut); font-size: 13px; line-height: 1.5; }
+.plan-editor label { display: block; margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+.plan-editor textarea { width: 100%; box-sizing: border-box; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
+.plan-editor-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.plan-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* Interpolate the shared palette once at the root. */
+@property --bg{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --side{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --panel{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --soft{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --soft2{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --line{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --tx{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --mut{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --btn{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --btntx{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --teal{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --tealbg{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --blue{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --bluebg{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --gate{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --gateb{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --bar{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --bar2{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --lime{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --ok{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --okbg{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --warn{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --warnbg{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --bad{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --orange{syntax:"<color>";inherits:true;initial-value:transparent}
+@property --orangebg{syntax:"<color>";inherits:true;initial-value:transparent}
+html{transition:--bg 320ms cubic-bezier(.2,.7,.2,1),--side 320ms cubic-bezier(.2,.7,.2,1),--panel 320ms cubic-bezier(.2,.7,.2,1),--soft 320ms cubic-bezier(.2,.7,.2,1),--soft2 320ms cubic-bezier(.2,.7,.2,1),--line 320ms cubic-bezier(.2,.7,.2,1),--tx 320ms cubic-bezier(.2,.7,.2,1),--mut 320ms cubic-bezier(.2,.7,.2,1),--btn 320ms cubic-bezier(.2,.7,.2,1),--btntx 320ms cubic-bezier(.2,.7,.2,1),--teal 320ms cubic-bezier(.2,.7,.2,1),--tealbg 320ms cubic-bezier(.2,.7,.2,1),--blue 320ms cubic-bezier(.2,.7,.2,1),--bluebg 320ms cubic-bezier(.2,.7,.2,1),--gate 320ms cubic-bezier(.2,.7,.2,1),--gateb 320ms cubic-bezier(.2,.7,.2,1),--bar 320ms cubic-bezier(.2,.7,.2,1),--bar2 320ms cubic-bezier(.2,.7,.2,1),--lime 320ms cubic-bezier(.2,.7,.2,1),--ok 320ms cubic-bezier(.2,.7,.2,1),--okbg 320ms cubic-bezier(.2,.7,.2,1),--warn 320ms cubic-bezier(.2,.7,.2,1),--warnbg 320ms cubic-bezier(.2,.7,.2,1),--bad 320ms cubic-bezier(.2,.7,.2,1),--orange 320ms cubic-bezier(.2,.7,.2,1),--orangebg 320ms cubic-bezier(.2,.7,.2,1)}
+@media(prefers-reduced-motion:reduce){html{transition:none!important}}
+
+/* Loading indicators: the trace spinner class `run` collided with the `.run` card style (padding/radius stretched it to an oval), and the
+   phase badge rotated its own number. The ring is now a dedicated element, so only the ring turns. */
+.ic.run{box-sizing:border-box;width:19px;height:19px;min-width:19px;padding:0;border-radius:50%;background:transparent;box-shadow:none;border:2px solid var(--soft2);border-top-color:var(--teal);animation:spin .8s linear infinite!important}
+.turn .agent-phase.active i{animation:none!important;position:relative;border-color:var(--teal);color:var(--tx)}
+.turn .agent-phase.active i:after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid transparent;border-top-color:var(--teal);border-right-color:var(--teal);animation:spin .9s linear infinite}
+@media(prefers-reduced-motion:reduce){.ic.run,.turn .agent-phase.active i:after{animation:none!important}}
+
+/* Sidebar navigation and history share the same alignment. */
+#side .nav,
+#side .newb{
+  box-sizing:border-box;width:100%;display:flex;align-items:center;
+  gap:10px;padding:9px 10px;min-height:38px;text-align:left;
+}
+#side .nav>svg,
+#side .newb>svg{width:18px;height:18px;flex:0 0 18px;display:block}
+#side .nav-group>.nav span:first-of-type{min-width:0}
+#side .nav-caret{flex:none;margin-left:auto}
+#side .nav-menu{margin-left:19px;padding-left:12px}
+#side #sidelist{width:100%;min-width:0}
+.history-search-wrap{
+  box-sizing:border-box;display:flex;align-items:center;gap:8px;
+  width:100%;min-width:0;margin:9px 0 5px;padding:0 10px;
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  color:var(--mut);
+}
+.history-search-wrap:focus-within{border-color:var(--teal);box-shadow:0 0 0 2px #4b9b9b25}
+.history-search-wrap svg{width:16px;height:16px;flex:0 0 16px}
+#history-search{
+  box-sizing:border-box;display:block;min-width:0;width:100%;
+  padding:9px 0;background:transparent;border:0;outline:none;
+  font:inherit;font-size:13px;color:var(--tx);
+}
+#history-search::placeholder{color:var(--mut);opacity:1}
+.app.sidebar-compact #side .nav,
+.app.sidebar-compact #side .newb{width:56px;padding:0;justify-content:center}
+
+/* Research job buttons match the chat history instead of native button colors. */
+#sidelist .job-item{
+  display:flex;align-items:center;gap:8px;width:100%;min-width:0;
+  padding:9px 10px;text-align:left;background:transparent;
+  color:var(--tx);border:1px solid transparent;border-radius:8px;
+  font:inherit;
+}
+#sidelist .job-item:hover,
+#sidelist .job-item:focus-visible{background:var(--soft);border-color:var(--line)}
+#sidelist .job-item span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sidelist .job-item small{flex:none;font-size:10px;color:var(--mut)}
+#sidelist .item[hidden]{display:none!important}
+
+/* Interactive state inspection */
+.explore-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.explore-controls span{margin-left:auto;color:var(--mut);font-size:12px}
+.explore-range{width:100%;accent-color:var(--teal);margin:12px 0}
+.explore-wire-wrap,.explore-table{overflow-x:auto}
+.explore-wires{display:block;max-width:none}
+.explore-blochs{display:flex;gap:8px;flex-wrap:wrap}
+.explore-bloch{width:108px;display:grid;text-align:center;border:1px solid var(--line);border-radius:10px;padding:4px}
+.explore-bloch svg{width:100%}.explore-bloch small{color:var(--mut)}
+.explore-probs{margin-top:12px}.explore-probs>div{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:12px}
+.explore-probs>div>span{flex:1;height:8px;background:var(--soft2);border-radius:8px;overflow:hidden}
+.explore-probs i{display:block;height:100%;background:var(--teal)}
+.explore-table table{width:100%;border-collapse:collapse;margin:12px 0}
+.explore-table th,.explore-table td{padding:8px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}
+#simout [data-editor] label,#simout [data-ref],#simout [data-target]{display:block;margin:8px 0}
+#simout [data-json]{width:100%;font-family:ui-monospace,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px;color:var(--tx)}
+
+.comm-custom-scene{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.comm-custom-scene[hidden]{display:none!important}
+.comm-custom-scene small{grid-column:1/-1;color:var(--mut)}
+.explore-scene{
+  margin:12px 0 4px;border:1px solid var(--line);border-radius:12px;
+  background:radial-gradient(ellipse at center,var(--soft2),var(--panel));
+  cursor:grab;touch-action:pan-y;overflow:hidden;
+}
+.explore-scene:active{cursor:grabbing}
+.explore-scene svg{display:block;width:100%;height:auto;min-height:150px}
+@media(prefers-reduced-motion:reduce){.explore-scene animate{display:none}}
+.comm-scene-actions{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.comm-scene-actions label{cursor:pointer}

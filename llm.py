@@ -21,6 +21,15 @@ class LLMError(Exception): pass
 import contextvars, concurrent.futures as _cf
 OWNER = contextvars.ContextVar("qra_owner", default=None)
 REMOTE_CONSENT = contextvars.ContextVar("qra_remote_provider_consent", default=False)
+DEADLINE = contextvars.ContextVar("qra_deadline", default=None)
+
+def remaining_timeout(maximum):
+    deadline = DEADLINE.get()
+    if deadline is None: return maximum
+    remaining = deadline - time.monotonic()
+    if remaining <= 0: raise TimeoutError("Research execution deadline exceeded")
+    return min(maximum, remaining)
+
 
 class ContextThreadPoolExecutor(_cf.ThreadPoolExecutor):
     """Propagate request context only through agent-owned worker pools."""
@@ -49,14 +58,19 @@ def _note(key, h):
         if key and h.get("x-ratelimit-remaining-tokens") is not None: BUDGET[key] = (int(h["x-ratelimit-remaining-tokens"]), time.time())
     except Exception: pass
 
-def _post(url, headers, body, timeout=180, tries=3, key=None):
+REMOTE_TIMEOUT = max(5, min(300, float(os.getenv("QRA_REMOTE_TIMEOUT", "60"))))
+
+def _post(url, headers, body, timeout=None, tries=2, key=None):
+    timeout = REMOTE_TIMEOUT if timeout is None else timeout
     for i in range(tries):
-        r = httpx.post(url, headers=headers, json=body, timeout=timeout)
+        r = httpx.post(url, headers=headers, json=body, timeout=remaining_timeout(timeout))
         if r.status_code == 429:
             ra = _retry_after(r)
             if ra <= 1.5 and i < tries - 1: time.sleep(ra); continue
             raise RateLimited(f"{url.split('?')[0]} 429 (retry in {ra:.0f}s)", ra)     # fail over instead of waiting
-        if r.status_code in (500, 502, 503): time.sleep(2 ** i); continue
+        if r.status_code in (500, 502, 503):
+            if i < tries - 1: time.sleep(2 ** i)
+            continue
         if r.status_code >= 400: raise LLMError(f"{url.split('?')[0]} {r.status_code}: {r.text[:200]}")
         _note(key, r.headers); return r.json()
     raise LLMError(f"{url.split('?')[0]} still {r.status_code} after {tries} tries")
@@ -106,7 +120,7 @@ def _sse_lines(r):
 
 def _gemini_stream(self, system, user, max_tokens=2000, temperature=0.2):
     key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-    with httpx.stream("POST", f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:streamGenerateContent?alt=sse", headers={"x-goog-api-key": key}, timeout=180,
+    with httpx.stream("POST", f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:streamGenerateContent?alt=sse", headers={"x-goog-api-key": key}, timeout=remaining_timeout(REMOTE_TIMEOUT),
                       json={"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": [{"text": user}]}], "generationConfig": _gemini_cfg(self.model, max_tokens, temperature)}) as r:
         if r.status_code == 429: raise RateLimited("gemini stream 429", _retry_after(r))
         if r.status_code >= 400: raise LLMError(f"gemini stream {r.status_code}")
@@ -147,7 +161,7 @@ class Groq(Provider):
         return j["choices"][0]["message"].get("content") or ""
 
 def _groq_stream(self, system, user, max_tokens=2000, temperature=0.2):
-    with httpx.stream("POST", "https://api.groq.com/openai/v1/chat/completions", headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]}, timeout=180,
+    with httpx.stream("POST", "https://api.groq.com/openai/v1/chat/completions", headers={"Authorization": "Bearer " + os.environ["GROQ_API_KEY"]}, timeout=remaining_timeout(REMOTE_TIMEOUT),
                       json={"model": self.model, "stream": True, "max_tokens": max_tokens, "temperature": temperature, **_groq_extra(self.model), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}) as r:
         _note(str(self), r.headers)
         if r.status_code == 429: raise RateLimited("groq stream 429", _retry_after(r))
@@ -179,12 +193,12 @@ class Ollama(Provider):
         with _ollama_lock:
             j = _post("http://localhost:11434/api/chat", {}, {"model": self._resolve(), "stream": False,
                       "keep_alive": "30m", "options": {"temperature": temperature, "num_predict": max_tokens, "num_ctx": 6144},
-                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}, timeout=600, tries=1)
+                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}, timeout=int(os.getenv("QRA_LOCAL_TIMEOUT", "75")), tries=1)
         return j["message"]["content"]
 
 def _ollama_stream(self, system, user, max_tokens=2000, temperature=0.2):
     with _ollama_lock:
-        with httpx.stream("POST", "http://localhost:11434/api/chat", timeout=600, json={"model": self._resolve(), "stream": True, "keep_alive": "30m",
+        with httpx.stream("POST", "http://localhost:11434/api/chat", timeout=remaining_timeout(int(os.getenv("QRA_LOCAL_TIMEOUT", "75"))), json={"model": self._resolve(), "stream": True, "keep_alive": "30m",
                           "options": {"temperature": temperature, "num_predict": max_tokens, "num_ctx": 6144}, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}) as r:
             if r.status_code >= 400: raise LLMError(f"ollama stream {r.status_code}")
             for ln in r.iter_lines():
@@ -241,7 +255,7 @@ class OpenAICompat(Provider):
         try: return j["choices"][0]["message"].get("content") or ""
         except Exception: raise LLMError(f"openai-compatible bad response: {str(j)[:160]}")
     def stream(self, system, user, max_tokens=2000, temperature=0.2):
-        with httpx.stream("POST", self.base() + "/chat/completions", headers=self._headers(), timeout=180,
+        with httpx.stream("POST", self.base() + "/chat/completions", headers=self._headers(), timeout=remaining_timeout(REMOTE_TIMEOUT),
                           json={"model": self.model, "stream": True, "max_tokens": max_tokens, "temperature": temperature,
                                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}) as r:
             if r.status_code == 429: raise RateLimited("openai-compatible stream 429", _retry_after(r))
@@ -280,8 +294,8 @@ DEFAULTS = {  # role -> ordered failover chain
     "planner":    [QW, GF, G20, "local:bundled", "ollama:qwen2.5:7b"],
     "researcher": [G20, GF, QW, "ollama:qwen2.5:7b"],
     "structured": [QW, GF, G20, "mlx:qc", "ollama:qwen2.5:7b"],
-    "math":       [G120, GF, QW, "ollama:qwen2.5:14b", "ollama:qwen2.5:7b"],
-    "writer":     [G120, GF, QW, "ollama:qwen2.5:14b", "ollama:qwen2.5:7b"],
+    "math":       [G120, GF, QW, "ollama:qwen2.5:7b", "ollama:qwen2.5:14b"],
+    "writer":     [G120, GF, QW, "ollama:qwen2.5:7b", "ollama:qwen2.5:14b"],
     "verifier":   [GF, G20, QW, "ollama:gemma3:4b"],
 }
 # Product-level contract: each agent role has a primary responsibility and an
@@ -313,6 +327,20 @@ def _default_chain(specs):
         specs.insert(index, "anthropic:" + model)
     return specs
 
+def authorize_remote(provider, system, user, kw):
+    remaining_timeout(1)
+    import beta_security
+    if not provider.remote or not beta_security.enabled(): return
+    import db
+    owner = OWNER.get()
+    if not owner or db.provider_consent(owner) != "remote":
+        raise LLMError("Hosted processing consent is no longer active")
+    # UTF-8 byte count upper-bounds input tokens for typical tokenizers.
+    estimate = len((system + user).encode("utf-8")) + int(kw.get("max_tokens", 800))
+    if not db.reserve_remote(owner, estimate):
+        raise LLMError("Hosted processing budget exhausted")
+
+
 class Router:
     """role -> failover chain. `avoid` = family of the writer, so the verifier is a different model family when possible."""
     def __init__(self, overrides=None):
@@ -325,6 +353,12 @@ class Router:
     def chain(self, role, avoid=None, fast=False, need=0):
         now = time.time(); c = [p for p in (self.fast_chain if fast else self.chains[role])
                                 if COOL.get(str(p), 0) <= now and p.available() and (REMOTE_CONSENT.get() or not p.remote)]
+        # Local LLMs (Ollama, MLX, the bundled model) are OPT-IN: on CPU they take 25-100+ s per call, which is what stalled research runs against the 180 s deadline,
+        # while the deterministic offline engine answers instantly with real citations. Set QRA_LOCAL_LLM=1 on a machine with a GPU/Apple-silicon to use them;
+        # QRA_LOCAL_PLANNER=1 additionally lets the small bundled model plan when no hosted engine is available.
+        if os.getenv("QRA_LOCAL_LLM") != "1":
+            keep_bundled = os.getenv("QRA_LOCAL_PLANNER") == "1" and role in ("router", "planner")
+            c = [p for p in c if getattr(p, "name", "") not in ("ollama", "mlx") and (getattr(p, "name", "") != "local" or keep_bundled)]
         def has_room(p):   # Groq reports remaining tokens/minute; the budget refills within ~60s
             b = BUDGET.get(str(p)); return b is None or now - b[1] > 60 or b[0] >= need
         c = [p for p in c if has_room(p)] + [p for p in c if not has_room(p)]
@@ -332,10 +366,13 @@ class Router:
         fallback = Mock("mock") if os.getenv("QRA_OFFLINE_ENGINE", "1") == "0" else Offline("builtin")
         return c + ([fallback] if COOL.get(str(fallback), 0) <= now else [])
     CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "llm")
-    def _ck(self, role, system, user, fast, kw): return os.path.join(self.CACHE, hashlib.sha1(json.dumps([role, system, user, fast, kw], sort_keys=True, default=str).encode()).hexdigest())
+    def _ck(self, role, system, user, fast, kw):
+        scope = ["v2", OWNER.get(), REMOTE_CONSENT.get(), role, system, user, fast, kw]
+        owner_prefix = hashlib.sha256(str(OWNER.get()).encode()).hexdigest()
+        return os.path.join(self.CACHE, owner_prefix + "-" + hashlib.sha256(json.dumps(scope, sort_keys=True, default=str).encode()).hexdigest())
     def stream(self, role, system, user, avoid=None, fast=False, **kw):
         """Yields (provider_or_None, text_chunk). Cached replies come back instantly as one chunk."""
-        ck = self._ck(role, system, user, fast, kw); nocache = os.getenv("QRA_NOCACHE")
+        ck = self._ck(role, system, user, fast, kw); nocache = os.getenv("QRA_NOCACHE") or ("1" if __import__("beta_security").enabled() else "")
         if not nocache and os.path.exists(ck):
             with open(ck) as cache_file: out = cache_file.read()
             yield None, out
@@ -344,31 +381,38 @@ class Router:
         for p in self.chain(role, avoid, fast, need=(len(system) + len(user)) // 3 + kw.get('max_tokens', 800)):
             got = []
             try:
+                authorize_remote(p, system, user, kw)
                 for ch in p.stream(system, user, **kw):
+                    remaining_timeout(1)
                     if ch: got.append(ch); yield p, ch
                 out = "".join(got); self.usage[str(p)] = self.usage.get(str(p), 0) + 1; meter(system, user, out)
                 if out and not nocache and p.name not in ("mock", "offline"):
                     os.makedirs(self.CACHE, exist_ok=True)
                     with open(ck, "w") as cache_file: cache_file.write(out)
                 return
+            except TimeoutError:
+                raise
             except Exception as e:
                 if isinstance(e, RateLimited): COOL[str(p)] = time.time() + min(e.retry_after, 45)
                 errs.append(f"{p}: {e}"); self.last_errors = errs
-                if got: return        # partial output already shown; do not splice another model's text
+                if got: raise LLMError("The provider interrupted the response. Please retry.") from e
         raise LLMError("; ".join(errs))
     def call(self, role, system, user, avoid=None, fast=False, **kw):
-        ck = self._ck(role, system, user, fast, kw); nocache = os.getenv("QRA_NOCACHE")
+        ck = self._ck(role, system, user, fast, kw); nocache = os.getenv("QRA_NOCACHE") or ("1" if __import__("beta_security").enabled() else "")
         if not nocache and os.path.exists(ck):
             with open(ck) as cache_file: out = cache_file.read()
             return Mock("cache"), out
         errs = []
         for p in self.chain(role, avoid, fast, need=(len(system) + len(user)) // 3 + kw.get('max_tokens', 800)):
             try:
+                authorize_remote(p, system, user, kw)
                 out = p.chat(system, user, **kw); self.usage[str(p)] = self.usage.get(str(p), 0) + 1; meter(system, user, out)
                 if out and not nocache and p.name not in ("mock", "offline"):
                     os.makedirs(self.CACHE, exist_ok=True)
                     with open(ck, "w") as cache_file: cache_file.write(out)
                 return p, out
+            except TimeoutError:
+                raise
             except Exception as e:
                 if isinstance(e, RateLimited): COOL[str(p)] = time.time() + min(e.retry_after, 45)
                 errs.append(f"{p}: {e}"); self.last_errors = errs

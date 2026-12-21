@@ -1,0 +1,16 @@
+{
+  "models": [
+    "qwen2.5:7b",
+    "gemma3:4b",
+    "llama3.2:1b",
+    "qwen2.5:14b"
+  ],
+  "tokens": 512,
+  "timeout": 120,
+  "limit": null,
+  "dataset_sha256": "a30b3883d440632daa480a6572938d8e4014f1ea5ab9003d12a75469bb21bb46",
+  "cases_sha256": "b59218629a7df7b36b92f9b001a6b43acadb89154f628ad445a09fa2a76eba6a",
+  "python": "3.9.6",
+  "temperature": 0,
+  "endpoint": "local Ollama"
+}

@@ -19,3 +19,17 @@ One JSON object per reviewer and case:
 ```
 
 Store this record only after reviewer consent and remove identifying details from public benchmark output unless reviewers agree to attribution. The benchmark status must remain `pending_independent_quantum_expert_review` until the review and adjudication records are complete.
+
+## Review workflow
+
+Capture each answer with its source list and configuration in a private artifact.
+Prepare JSONL records with `case_id`, `condition`, `answer`, and `sources`.
+Run `python3 -m bench.blind_packet --answers answers.jsonl --packet review.jsonl --private-key key.jsonl --seed 314`.
+Keep the key and seed away from reviewers. Conditions are randomized per case.
+Two independent qualified reviewers score each record using the schema above.
+Use `python3 -m bench.adjudicate --answers A B --reviews reviews.jsonl --adjudications decisions.jsonl`
+to validate scores. The adjudicator must differ from both primary reviewers.
+Review records use the blinded answer label for that case. Unresolved disputes
+block completion. An empty review set produces a pending result. The script
+cannot establish reviewer expertise or independence; a release reviewer must
+verify those separately. Keep originals and consent records privately.

@@ -6,7 +6,7 @@ const CHATLIKE=['chat','offtopic','general','smalltalk'];
 const _mdc=new Map();
 function md(t,live){if(!live&&_mdc.has(t))return _mdc.get(t);const r=_md(t,live);if(!live){_mdc.set(t,r);if(_mdc.size>80)_mdc.delete(_mdc.keys().next().value)}return r}
 function _md(t,live){const m=[];t=t.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^\n$]+?)\$|\\\(([\s\S]+?)\\\)/g,(a,b,c,d,e)=>{m.push([b??c??d??e,b!==undefined||c!==undefined]);return `@@M${m.length-1}@@`});
- let h=window.marked?marked.parse(t):'<p>'+esc(t).replace(/\n/g,'<br>')+'</p>';h=window.DOMPurify?DOMPurify.sanitize(h):h.replace(/<script[\s\S]*?<\/script>/gi,'').replace(/ on\w+=/gi,' data-x=');
+ let h=window.marked?marked.parse(t):'<p>'+esc(t).replace(/\n/g,'<br>')+'</p>';h=window.DOMPurify?DOMPurify.sanitize(h):'<p>'+esc(t).replace(/\n/g,'<br>')+'</p>';
  return h.replace(/@@M(\d+)@@/g,(a,i)=>{const[x,d]=m[i];if(live)return d?'<div class="mlive">'+esc(x)+'</div>':'<code>'+esc(x)+'</code>';try{return katex.renderToString(x,{displayMode:d,throwOnError:false})}catch(e){return esc(x)}})}
 const COL=['#2f6fed','#0e9f8e','#d9631e','#d33'];
 function chart(series,xl,yl,w=520,h=240){const all=series.flatMap(s=>s.x.map((x,i)=>[x,s.y[i]]));if(!all.length)return'';const xs=all.map(a=>a[0]),ys=all.map(a=>a[1]);let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);if(x1===x0)x1=x0+1;const pad=(y1-y0)*.08||.1;y0-=pad;y1+=pad;
@@ -66,12 +66,18 @@ $$('.nav').forEach(n=>n.onclick=()=>{if(n.dataset.v==='sim'){toggleSimulatorMenu
 $$('.nav-sub').forEach(n=>n.onclick=()=>{show(n.dataset.v);closeSimulatorMenu()});
 function toggleSimulatorMenu(){const g=$('#sim-nav-group'),m=$('#sim-nav-menu'),b=g&&g.querySelector('.nav');if(!m)return;const open=m.hidden;m.hidden=!open;b.setAttribute('aria-expanded',String(open))}
 function closeSimulatorMenu(){const m=$('#sim-nav-menu'),b=$('#sim-nav-group .nav');if(m){m.hidden=true;b&&b.setAttribute('aria-expanded','false')}}
+let historyQuery='',historyTimer=0;
 async function sideList(){let h='';
  if(view==='lib'){try{const w=await api('/api/workspace');h=`<div class="cap">Tags</div>`+[['Concepts',w.concepts],['Papers',w.papers],['Experiments',w.experiments],['Open questions',w.open_questions],['Reports',w.reports]].map(([a,b])=>`<div class="item tag"># ${a}<b>${b}</b></div>`).join('')}catch(e){}}
- else{try{convs=await api('/api/conversations')}catch(e){convs=[]}
-  h=convs.length?`<div class="cap">Chats</div>`+convs.slice(0,30).map(c=>`<div class="item ${cid===c.id?'on':''}" onclick="openConv('${c.id}')" ondblclick="event.stopPropagation();renameConv('${c.id}',this)" title="${esc(c.title)}"><span>${esc(c.title)}</span><i class="x" title="Rename" onclick="event.stopPropagation();renameConv('${c.id}',this.parentElement)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></i><i class="x" title="Delete" onclick="event.stopPropagation();delConv('${c.id}')">&times;</i></div>`).join(''):'<div class="cap">Chats appear here</div>'}
- $('#sidelist').innerHTML=h}
-function newChat(){detachJob();if(es){es.close();es=null}busy=false;turns=[];cur=null;convo=[];docs=[];cid=null;lastReq=null;renderFiles();setBusy();show('home')}
+ else{try{convs=await api('/api/conversations?q='+encodeURIComponent(historyQuery))}catch(e){convs=[]}
+  h=convs.length||historyQuery?`<div class="cap">Chats</div>`+convs.slice(0,30).map(c=>`<div class="item ${cid===c.id?'on':''}" onclick="openConv('${c.id}')" ondblclick="event.stopPropagation();renameConv('${c.id}',this)" title="${esc(c.title)}"><span>${esc(c.title)}</span><i class="x" title="Rename" onclick="event.stopPropagation();renameConv('${c.id}',this.parentElement)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></i><i class="x" title="Delete" onclick="event.stopPropagation();delConv('${c.id}')">&times;</i></div>`).join(''):'<div class="cap">Chats appear here</div>'}
+ if(view!=='lib'){let recent=[];try{recent=await api('/api/jobs')}catch(e){}
+ const jobs=recent.filter(j=>j.kind==='research'&&j.prompt.toLowerCase().includes(historyQuery.toLowerCase())).slice(0,8);
+ h='<div class="history-search-wrap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="history-search" type="search" aria-label="Search chat history" placeholder="Search chats" oninput="filterHistory(this.value)"></div>'+
+ (jobs.length?'<div class="cap">Research jobs</div>'+jobs.map(j=>'<button class="item job-item" onclick="openBackgroundJob(\''+j.job_id+'\')"><span>'+esc(j.prompt)+'</span><small>'+esc(j.status)+'</small></button>').join(''):'')+h}
+ $('#sidelist').innerHTML=h;const search=$('#history-search');if(search)search.value=historyQuery}
+function filterHistory(q){historyQuery=q;$$('#sidelist .item').forEach(e=>e.hidden=!e.textContent.toLowerCase().includes(q.toLowerCase()));clearTimeout(historyTimer);historyTimer=setTimeout(async()=>{await sideList();const input=$('#history-search');if(input){input.value=historyQuery;input.focus();input.setSelectionRange(input.value.length,input.value.length)}},300)}
+function newChat(){['home','follow'].forEach(id=>{const q=$('#q-'+id);if(q){q.value='';q.style.height='auto';closeSlash(id)}});detachJob();if(es){es.close();es=null}busy=false;turns=[];cur=null;convo=[];docs=[];cid=null;lastReq=null;renderFiles();setBusy();show('home')}
 
 /* ================= composer ================= */
 function compHTML(id){return `<div class="box" id="box-${id}"><div class="files" id="files-${id}"></div><textarea id="q-${id}" rows="1" placeholder="Ask anything, or type / for commands" data-id="${id}"></textarea>
@@ -82,10 +88,13 @@ function compHTML(id){return `<div class="box" id="box-${id}"><div class="files"
  <button class="send" id="send-${id}" onclick="onSend('${id}')" title="Send" disabled>${ICON.up}</button></div></div>`}
 function mountComposers(){['home','follow'].forEach(id=>{const host=$('#comp-'+id);host.innerHTML=compHTML(id);const t=$('#q-'+id);
   t.addEventListener('input',()=>{t.style.height='auto';t.style.height=Math.min(t.scrollHeight,200)+'px';$('#send-'+id).disabled=!busy&&!t.value.trim();slashUpdate(id)});
-  t.addEventListener('keydown',e=>{const m=$('#slash-'+id);if(m){const rows=[...m.querySelectorAll('.row')];let i=rows.findIndex(r=>r.classList.contains('on'));
+  t.addEventListener('click',()=>slashUpdate(id));
+  t.addEventListener('keyup',e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key))slashUpdate(id)});
+  t.addEventListener('blur',()=>closeSlash(id));
+  t.addEventListener('keydown',e=>{if(e.isComposing)return;const m=$('#slash-'+id);if(m){const rows=[...m.querySelectorAll('.row')];let i=rows.findIndex(r=>r.classList.contains('on'));
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();rows[i]&&rows[i].classList.remove('on');i=(i+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length;rows[i].classList.add('on');rows[i].scrollIntoView({block:'nearest'});return}
-    if((e.key==='Enter'&&!e.shiftKey&&!t.value.includes(' '))||e.key==='Tab'){e.preventDefault();pickSlash(id,rows[i]?rows[i].dataset.c:rows[0].dataset.c);return}
-    if(e.key==='Escape'){closeSlash(id);return}}
+    if((e.key==='Enter'&&!e.shiftKey)||e.key==='Tab'){e.preventDefault();pickSlash(id,(rows[i]||rows[0]).dataset.c);return}
+    if(e.key==='Escape'){e.preventDefault();closeSlash(id);return}}
    if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(busy)return;onSend(id)}})});
  $$('.sc').forEach(c=>c.onclick=()=>{$('#q-home').value=c.dataset.p;onSend('home')})}
 function setAgentMode(on){PREF.agentMode=!!on;savePref();$$('.mode-seg button').forEach(b=>b.classList.toggle('on',(b.dataset.mode==='agent')===PREF.agentMode));toast(PREF.agentMode?'Agent mode enabled: runs will plan, verify and simulate.':'Chat mode enabled: quick conversational answers.');}
@@ -121,14 +130,73 @@ const CMDS=[
  {c:'new',d:'Start a new chat',a:'',run:()=>newChat()},
  {c:'clear',d:'Clear the current chat',a:'',run:()=>newChat()}];
 function need(c){toast('Add what to '+c+', for example /'+c+' '+({orchestrate:'compare surface codes and quantum Tanner codes for fault tolerance',agent:'why do barren plateaus happen and can you show me?',circuit:'a 4-qubit QFT',communicate:'basic',chat:'what is a Bell state?',research:'barren plateaus in variational circuits',reproduce:'grover',task:'build a Bell pair and compare noise levels',web:'latest IBM quantum processor'}[c]||'...'))}
-function slashUpdate(id){const t=$('#q-'+id),v=t.value;const box=$('#box-'+id);let m=$('#slash-'+id);
- if(!v.startsWith('/')||v.includes(' ')||v.includes('\n')){closeSlash(id);return}
- const f=CMDS.filter(c=>c.c.startsWith(v.slice(1).toLowerCase()));if(!f.length){closeSlash(id);return}
+// Complete only the slash token at the caret, including in the middle of a draft.
+function slashToken(t){
+ if(t.selectionStart!==t.selectionEnd)return null;
+ const end=t.selectionStart, before=t.value.slice(0,end), m=before.match(/(?:^|\s)\/([\w]*)$/);
+ if(!m)return null;
+ let to=end;while(to<t.value.length&&/[\w]/.test(t.value[to]))to++;
+ return {from:end-m[1].length-1,to,query:m[1].toLowerCase()};
+}
+function slashUpdate(id){
+ const t=$('#q-'+id), token=slashToken(t), box=$('#box-'+id);let m=$('#slash-'+id);
+ if(!token){closeSlash(id);return}
+ const f=CMDS.filter(c=>c.c.startsWith(token.query));if(!f.length){closeSlash(id);return}
  if(!m){m=document.createElement('div');m.id='slash-'+id;m.className='menu slash';box.appendChild(m)}
- m.innerHTML=f.map((c,i)=>`<div class="row ${i?'':'on'}" data-c="${c.c}"><b>/${c.c}</b><span>${esc(c.d)}</span></div>`).join('');m.querySelectorAll('.row').forEach(r=>r.onmousedown=e=>{e.preventDefault();pickSlash(id,r.dataset.c)})}
+ m.innerHTML=f.map((c,i)=>`<div class="row ${i?'':'on'}" data-c="${c.c}"><b>/${c.c}</b><span>${esc(c.d)}</span></div>`).join('');
+ m.querySelectorAll('.row').forEach(r=>r.onmousedown=e=>{e.preventDefault();pickSlash(id,r.dataset.c)});
+}
 function closeSlash(id){const m=$('#slash-'+id);m&&m.remove()}
-function pickSlash(id,c){const t=$('#q-'+id),cm=CMDS.find(x=>x.c===c);closeSlash(id);if(!cm.a){t.value='';cm.run('');setBusy();return}t.value='/'+c+' ';t.focus();$('#send-'+id).disabled=false}
-function submit(raw){if(COMM_AWAIT&&!raw.trim().startsWith('/')){communicationCommand(raw);return}COMM_AWAIT=false;const m=raw.match(/^\/(\w+)\s*(.*)$/s);if(m){const cm=CMDS.find(c=>c.c===m[1].toLowerCase());if(cm){cm.run(m[2].trim());return}toast('Unknown command /'+m[1])}startChat(raw)}
+function pickSlash(id,c){
+ const t=$('#q-'+id),token=slashToken(t);closeSlash(id);if(!token)return;
+ const suffix=t.value.slice(token.to),space=/^\s/.test(suffix)?'':' ';
+ const insert='/'+c+space;
+ t.setRangeText(insert,token.from,token.to,'end');
+ if(!space&&suffix)t.setSelectionRange(token.from+insert.length+1,token.from+insert.length+1);
+ t.focus();$('#send-'+id).disabled=false;t.dispatchEvent(new Event('input',{bubbles:true}));
+ closeSlash(id);
+}
+// Whitespace-delimited known commands are recognized anywhere. URLs and paths
+// remain ordinary text. Text before the first command supplies shared context.
+function parseSlashCommands(raw){
+ const matches=[...raw.matchAll(/(?:^|\s)\/(\w+)(?=\s|$)/g)]
+  .filter(m=>CMDS.some(c=>c.c===m[1].toLowerCase()));
+ if(!matches.length)return null;
+ const prefix=raw.slice(0,matches[0].index).trim();
+ const parts=matches.map((m,i)=>{
+  const start=m.index+m[0].length;
+  const end=i+1<matches.length?matches[i+1].index:raw.length;
+  return {name:m[1].toLowerCase(),args:raw.slice(start,end).trim()};
+ });
+ return {prefix,parts};
+}
+let slashQueue=0;
+async function submit(raw){
+ const parsed=parseSlashCommands(raw);
+ if(!parsed){
+  if(COMM_AWAIT){communicationCommand(raw);return}
+  if(/^\/\w+/.test(raw)){toast('Unknown command '+raw.match(/^\/\w+/)[0]);return}
+  return startChat(raw);
+ }
+ COMM_AWAIT=false;
+ const {prefix,parts}=parsed;
+ if(parts.length>1&&parts.some(p=>['new','clear'].includes(p.name))){
+  toast('Use /new or /clear on its own.');return;
+ }
+ const queue=++slashQueue;
+ for(let i=0;i<parts.length;i++){
+  if(queue!==slashQueue)return;
+  const part=parts[i],cmd=CMDS.find(c=>c.c===part.name);
+  const shared=prefix||parts.find(p=>p.args)?.args||'';
+  const args=prefix?[prefix,part.args].filter(Boolean).join(' '):(part.args||shared);
+  const before=cur;
+  try{await cmd.run(cmd.a?args:'')}catch(err){toast(err.message||'Command failed');return}
+  while(busy&&queue===slashQueue)await new Promise(resolve=>setTimeout(resolve,150));
+  if(queue!==slashQueue)return;
+  if(cur===before&&args&&['research','study','simulate','communicate','reproduce','agent','orchestrate','circuit','chat','task','web'].includes(part.name)&&i+1<parts.length){toast('Command sequence paused because the previous command did not start.');return}
+  if(cur!==before&&(cur?.err||cur?.stopped)){if(i+1<parts.length)toast('Command sequence stopped after an unsuccessful run.');return}
+ }
+}
 let COMM_AWAIT=false,QPET_SUM=false;
 async function communicationCommand(query,override={}){
  const text=String(query||'').trim();
@@ -151,7 +219,7 @@ async function advantage(a){if(busy)return;const map={grover:'grover_vs_classica
 /* ================= voice ================= */
 let mrec=null,mchunks=[],mstream=null;
 function micState(on,wait){$$('.mic').forEach(m=>{m.classList.toggle('rec',on);m.classList.toggle('wait',!!wait);m.title=on?'Stop and transcribe':wait?'Transcribing...':'Dictate'})}
-async function toggleMic(id){const t=$('#q-'+id);if(mrec){mrec.stop();return}if(!ensureProviderChoice(()=>toggleMic(id)))return;if(ME.provider_consent!=='remote')return browserDictate(t);
+async function toggleMic(id){const t=$('#q-'+id);if(mrec){mrec.stop();return}if(!ensureProviderChoice(()=>toggleMic(id)))return;if(ME.provider_consent!=='remote')return ME.public_beta?toast('Voice input requires hosted processing consent.'):browserDictate(t);
  if(!navigator.mediaDevices||!window.MediaRecorder)return browserDictate(t);
  try{mstream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){toast('Microphone blocked. Allow it in the address bar and try again.');return}
  const mt=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(x=>MediaRecorder.isTypeSupported(x))||'';mchunks=[];mrec=new MediaRecorder(mstream,mt?{mimeType:mt}:{});
@@ -167,14 +235,18 @@ const TITLES={lab:'Route onto a linear chip',reviewer:'Review claims',plan:'Plan
 function addStep(t,key,detail,warn,e){let s=t.steps.find(x=>x.key===key);const dt=Math.max(0,(e.t||0)-(t.lastT||0));t.lastT=e.t||0;
  if(!s){s={key,title:TITLES[key]||key,detail:'',warn:false,time:0};t.steps.push(s)}s.time+=dt;if(detail)s.detail=detail;if(warn)s.warn=true;return s}
 function onEvent(t,e){
+ if(e.step==='heartbeat'){t.lastHeartbeat=Date.now();return}
+ if(e.step==='activity'){t.activity=e.message||'Agent working';return}
+ t.activity='';
  if(e.step==='intent'){t.kind=e.intent;t.badge=CHATLIKE.includes(e.intent)?'Chat':'Agent';return}
  if(e.step==='token'){if(e.replace)t.live='';t.live=(t.live||'')+e.text;return}
  const a=(e.agent||'').replace(/#\d+/,'');
- if(e.step==='rewrite')addStep(t,'understand','Understood as: '+e.standalone,0,e);
+ if(a==='router'&&e.step==='route'){t.route=e;addStep(t,'route',`${e.mode} · ${e.workflow}: ${e.reason}. ${e.mode_reason}.`,0,e)}
+ else if(e.step==='rewrite')addStep(t,'understand','Understood as: '+e.standalone,0,e);
  else if(a==='lab')addStep(t,'lab','SWAP insertion, CNOT cost and noisy run with Qiskit',0,e);
  else if(a==='reviewer')addStep(t,'reviewer',e.title||'',0,e);
  else if(a==='web')addStep(t,'web',`${e.n} result(s) read`,0,e);
- else if(a==='planner'||a==='task_planner'||(a==='orchestrator'&&e.step==='plan')){const d=e.sub_questions?`${e.sub_questions.length} sub-questions, ${(e.math_concepts||[]).length} maths concepts${e.experiment?', simulation: '+e.experiment:''}`:e.steps?e.steps.map(s=>s.type).join(' then '):`Target ${e.goal||'circuit'}${e.n_qubits?' ('+e.n_qubits+' qubits)':''}. Hardware: ${e.hardware==='linear'?'linear coupling map':'all-to-all'}.`;addStep(t,'plan',d,0,e)}
+ else if(a==='planner'&&e.step==='plan'||a==='task_planner'||(a==='orchestrator'&&e.step==='plan')){if(e.sub_questions)t.plan=e;const d=e.sub_questions?`${e.sub_questions.length} sub-questions, ${(e.math_concepts||[]).length} maths concepts${e.experiment?', simulation: '+e.experiment:''}`:e.steps?e.steps.map(s=>s.type).join(' then '):`Target ${e.goal||'circuit'}${e.n_qubits?' ('+e.n_qubits+' qubits)':''}. Hardware: ${e.hardware==='linear'?'linear coupling map':'all-to-all'}.`;addStep(t,'plan',d,0,e)}
  else if(a==='reader')addStep(t,'read',`Equations read from ${Object.keys(e.found||{}).length} paper(s)`,0,e);
  else if(a==='researcher'&&e.step==='search'){t.ids=t.ids||new Set();(e.sources||[]).forEach(x=>t.ids.add(x));addStep(t,'search',`${t.ids.size} candidate papers${e.errors&&e.errors.length?' ('+e.errors.length+' source errors)':''}`,e.errors&&e.errors.length>2,e)}
  else if(a==='researcher'&&e.step==='notes'){t.g=(t.g||0)+(e.grounded||0);t.d=(t.d||0)+(e.dropped_ungrounded||0);addStep(t,'notes',`${t.g} notes with quotes found in the source text${t.d?`, ${t.d} dropped because the quote was not found`:''}`,0,e)}
@@ -193,15 +265,17 @@ function onEvent(t,e){
  else if(e.step!=='final'&&a!=='router'&&a!=='context'){const d=e.verdict||e.title||e.kind||e.text||e.message||'';const k=(a||'step')+':'+e.step;addStep(t,k,typeof d==='string'?d.slice(0,140):JSON.stringify(d).slice(0,140),0,e);t.steps.find(s=>s.key===k).title=(a||'').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())+' '+(e.step||'').replace(/_/g,' ')}
  if(e.step==='final'){if(e.report&&!e.answer)e.answer=e.report;t.final=e;t.answer=e.answer||'';t.done=true;t.runId=e.run_id}}
 let pendingConsentAction=null;
-function ensureProviderChoice(action){if(ME&&ME.provider_consent&&ME.provider_consent!=='unset')return true;pendingConsentAction=action;$('#provider-consent-modal').classList.add('on');$('#consent-allow').focus();return false}
+function ensureProviderChoice(action){if(!ME){refreshMe().then(()=>{if(ensureProviderChoice(action))action()});return false}if(ME.provider_consent&&ME.provider_consent!=='unset')return true;pendingConsentAction=action;$('#provider-consent-modal').classList.add('on');$('#consent-allow').focus();return false}
 async function chooseProviderConsent(allow,runPending=true){const buttons=$$('#provider-consent-modal button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/provider-consent','POST',{allow_hosted:allow});ME=ME||{};ME.provider_consent=r.provider_consent;$('#provider-consent-modal').classList.remove('on');const run=runPending?pendingConsentAction:null;if(runPending)pendingConsentAction=null;if(run)run()}catch(e){toast('Could not save provider choice: '+e.message)}finally{buttons.forEach(b=>b.disabled=false)}}
-function startChat(q,force,display,modeOverride){if(!ensureProviderChoice(()=>startChat(q,force,display,modeOverride)))return;const p=new URLSearchParams({q,docs:docs.map(d=>d.id).join(','),h:JSON.stringify(convo.slice(-4).map(c=>({u:c.u.slice(0,300),a:c.a.slice(0,500)})))});if(modeOverride)p.set('mode',modeOverride);else if(PREF.speed)p.set('mode',PREF.speed);if(force)p.set('force',force);else if(PREF.agentMode)p.set('agent','1');docs=[];renderFiles();
- if(force==='circuit')return startJob(q,display||q);startStream('/api/chat?'+p,display||q,force||'')}
+function startChat(q,force,display,modeOverride,planId){if(!ensureProviderChoice(()=>startChat(q,force,display,modeOverride,planId)))return;const docIds=docs.map(d=>d.id).join(',');const p=new URLSearchParams({q,docs:docIds,h:JSON.stringify(convo.slice(-4).map(c=>({u:c.u.slice(0,300),a:c.a.slice(0,500)})))});if(modeOverride)p.set('mode',modeOverride);else if(PREF.speed)p.set('mode',PREF.speed);if(planId){p.set('plan_id',planId);p.delete('docs')}if(force)p.set('force',force);else if(PREF.agentMode)p.set('agent','1');docs=[];renderFiles();
+ if(force==='circuit')return startJob(q,display||q);if(force==='research')return startJob(q,display||q,'research',{mode:modeOverride||PREF.speed||undefined,plan_id:planId||'',docs:planId?'':docIds});startStream('/api/chat?'+p,display||q,force||'')}
 function startStream(url,label,force){if(!ensureProviderChoice(()=>startStream(url,label,force)))return;if(busy)return;detachJob();busy=true;lastReq={url,label,force};setBusy();const t={q:label,steps:[],kind:force==='reproduce'?'reproduce':'research',badge:'Agent',live:'',lastT:0};turns.push(t);cur=t;if(view!=='work')show('work');
  if(!cid)cid=Math.random().toString(36).slice(2,12);$('#ttitle').textContent=turns[0].q.slice(0,46);tab=null;renderThread();renderPanel();const t0=Date.now();
- es=new EventSource(url);const fin=()=>{if(es){es.close();es=null}busy=false;t.done=true;if(!t.secs)t.secs=((Date.now()-t0)/1000).toFixed(1);tab=null;setBusy();renderThread();renderPanel();saveConv();sideList();refreshMe()};
- es.addEventListener('done',fin);es.onerror=()=>{if(busy&&!t.final&&!t.err){t.err='The connection closed before the answer finished.'}if(busy)fin()};let tm=0;
- es.onmessage=m=>{const e=JSON.parse(m.data);onEvent(t,e);if(e.step==='final'){convo.push({u:label,a:t.answer||''});t.secs=(e.t!=null?e.t:(Date.now()-t0)/1000).toFixed(1);tab=null}
+ const source=es=new EventSource(url);const fin=()=>{if(es!==source)return;source.close();es=null;busy=false;t.done=true;if(!t.secs)t.secs=((Date.now()-t0)/1000).toFixed(1);tab=null;setBusy();renderThread();renderPanel();saveConv();sideList();refreshMe()};
+ source.addEventListener('done',()=>{if(!t.final&&!t.err)t.err='The run ended without a final answer. Please retry.';fin()});
+ source.onerror=()=>{if(es!==source)return;if(!t.final&&!t.err)t.err='The connection closed before the answer finished. Your partial output is shown below when available. Retry to start a new run.';fin()};let tm=0;
+ source.onmessage=m=>{if(es!==source)return;let e;try{e=JSON.parse(m.data)}catch(err){t.err='The server sent an unreadable update. Please retry.';fin();return}
+ onEvent(t,e);if(e.step==='final'){convo.push({u:label,a:t.answer||''});t.secs=(e.t!=null?e.t:(Date.now()-t0)/1000).toFixed(1);tab=null}
  if(e.step==='final'||e.step==='intent'||e.step==='error'){renderThread();renderPanel()}else if(!tm){tm=setTimeout(()=>{tm=0;requestAnimationFrame(renderThread)},e.step==='token'?220:120)}}}
 // A session owns its timer and responses; detaching never cancels a server job.
 let jobSession=null,jobEpoch=0;
@@ -209,13 +283,27 @@ function detachJob(){if(jobSession)clearTimeout(jobSession.timer);jobSession=nul
 function ownsJob(s){return jobSession===s&&turns.includes(s.t)}
 function scheduleJob(s,delay=2500){if(ownsJob(s))s.timer=setTimeout(()=>pollJob(s),delay)}
 function finishJob(s,j){const t=s.t;if(!['completed','failed','cancelled'].includes(j.status))return false;
+ localStorage.removeItem('qr_active_job');
  if(j.result&&j.result.step==='final'&&!t.final)onEvent(t,j.result);
  t.jobStatus=j.status;t.progressError='';t.cancelError='';t.cancelling=false;
  if(j.status==='failed')t.err=j.error||t.err||'Agent job failed';
  if(j.status==='cancelled')t.stopped=true;
+ if(j.status==='completed'&&t.kind==='research'&&!t.recorded){convo.push({u:t.q,a:t.answer||''});t.recorded=true}
  t.done=true;t.secs=((Date.now()-s.t0)/1000).toFixed(1);detachJob();busy=false;setBusy();tab=null;renderThread();renderPanel();saveConv();sideList();refreshMe();return true}
-async function startJob(q,label){if(busy)return;detachJob();busy=true;lastReq={job:true,q,label,force:'circuit'};setBusy();const t={q:label,steps:[],kind:'circuit',badge:'Agent',live:'',lastT:0,jobId:null,eventCount:0};turns.push(t);cur=t;if(view!=='work')show('work');if(!cid)cid=Math.random().toString(36).slice(2,12);$('#ttitle').textContent=turns[0].q.slice(0,46);renderThread();renderPanel();const s=jobSession={t,t0:Date.now(),failures:0};
- try{const j=await api('/api/jobs','POST',{kind:'circuit',prompt:q});if(!ownsJob(s))return;t.jobId=j.job_id;lastReq.jobId=j.job_id;if(t.cancelling){t.cancelling=false;return stopRun()}await pollJob(s)}catch(e){if(!ownsJob(s))return;detachJob();t.cancelling=false;t.done=true;t.err=e.message;busy=false;setBusy();renderThread();renderPanel()}}
+async function startJob(q,label,kind='circuit',options={}){if(busy)return;detachJob();busy=true;lastReq={job:true,q,label,kind,options};setBusy();const t={q:label,steps:[],kind,badge:'Agent',live:'',lastT:0,jobId:null,eventCount:0};turns.push(t);cur=t;if(view!=='work')show('work');if(!cid)cid=Math.random().toString(36).slice(2,12);$('#ttitle').textContent=turns[0].q.slice(0,46);renderThread();renderPanel();const s=jobSession={t,t0:Date.now(),failures:0};
+ try{const j=await api('/api/jobs','POST',{kind,prompt:q,...options});if(!ownsJob(s))return;t.jobId=j.job_id;localStorage.setItem("qr_active_job",j.job_id);lastReq.jobId=j.job_id;if(t.cancelling){t.cancelling=false;return stopRun()}await pollJob(s)}catch(e){if(!ownsJob(s))return;detachJob();t.cancelling=false;t.done=true;t.err=e.message;busy=false;setBusy();renderThread();renderPanel()}}
+async function restoreActiveJob(){
+ const id=localStorage.getItem('qr_active_job');if(!id||busy)return;
+ return restoreJobById(id);
+}
+async function restoreJobById(id){
+ try{const j=await api('/api/jobs/'+encodeURIComponent(id));if(!j||!j.job_id)throw new Error('Job missing');
+ const t={q:j.prompt,steps:[],kind:j.kind||'circuit',badge:'Agent',jobId:id,eventCount:0,live:'',lastT:0};
+ lastReq={job:true,q:j.prompt,label:j.prompt,kind:t.kind,jobId:id};
+ localStorage.setItem('qr_active_job',id);turns.push(t);cur=t;busy=true;show('work');setBusy();renderThread();renderPanel();
+ const session=jobSession={t,t0:(j.started_at||j.created_at)*1000,failures:0};await pollJob(session)
+ }catch(e){if(e.status===404||e.status===401)localStorage.removeItem('qr_active_job')}}
+function openBackgroundJob(id){if(busy){toast('Finish or cancel the current run first.');return}detachJob();return restoreJobById(id)}
 async function pollJob(s){if(!ownsJob(s)||!s.t.jobId)return;const t=s.t;
  try{const j=await api('/api/jobs/'+encodeURIComponent(t.jobId)+'/events?after='+t.eventCount);if(!ownsJob(s))return;
  const evs=j.events||[];if(!Array.isArray(evs)||!Number.isInteger(j.next_cursor)||j.next_cursor!==t.eventCount+evs.length)throw new Error('Invalid job progress cursor');
@@ -225,22 +313,34 @@ async function pollJob(s){if(!ownsJob(s)||!s.t.jobId)return;const t=s.t;
  if(transient&&s.failures<5){const delay=Math.min(30000,2500*2**(++s.failures));t.progressError='Progress unavailable. Retrying in '+delay/1000+'s.';renderThread();scheduleJob(s,delay)}
  else{t.progressError='Progress unavailable: '+e.message+'. The job may still be running.';s.paused=true;renderThread();renderPanel()}}}
 function resumeJob(){const s=jobSession;if(!s||!s.paused||s.t.cancelling)return;s.paused=false;s.failures=0;s.t.progressError='';renderThread();scheduleJob(s)}
-async function stopRun(){if(es){es.close();es=null}const t=turns[turns.length-1];
+async function stopRun(){slashQueue++;if(es){es.close();es=null}const t=turns[turns.length-1];
  if(jobSession&&jobSession.t===t){if(t.cancelling)return;t.cancelling=true;t.cancelError='';renderThread();if(!t.jobId)return;
  const previous=jobSession;detachJob();const s=jobSession={t,t0:previous.t0,failures:0};
  try{const j=await api('/api/jobs/'+encodeURIComponent(t.jobId)+'/cancel','POST',{});if(!ownsJob(s))return;t.cancelling=false;if(finishJob(s,j))return;t.progressError='Cancellation requested; waiting for confirmation.';renderThread();scheduleJob(s)}
  catch(e){if(!ownsJob(s))return;t.cancelling=false;t.cancelError='Could not cancel: '+e.message;renderThread();renderPanel();scheduleJob(s)}return}
  if(t&&!t.done){t.done=true;t.stopped=true;if(!t.final&&t.live)t.answer=t.live}busy=false;setBusy();renderThread();renderPanel();saveConv()}
-function retry(){if(!lastReq||busy)return;turns.pop();convo.pop&&0;if(lastReq.job)return startJob(lastReq.q,lastReq.label);startStream(lastReq.url,lastReq.label,lastReq.force)}
-function agentProgress(t){if(!t||CHATLIKE.includes(t.kind))return'';const phases=[['plan','Plan'],['gen','Generate'],['simulate','Simulate'],['analyze','Analyze'],['refine','Refine']];const done=k=>t.steps.some(s=>s.key===k&&!s.warn);const active=t.steps.length?t.steps[t.steps.length-1].key:'';const status=t.cancelling?'Cancelling':t.cancelError?'Cancel failed':t.progressError?'Progress unavailable':t.err?'Failed':t.jobStatus==='failed'?'Failed':t.jobStatus==='cancelled'?'Cancelled':t.done?'Complete':'Working';return `<div class="agent-progress"><div class="agent-progress-head"><b>${status}</b><span>${t.jobId?'Background job':'Live run'}${t.secs?' · '+t.secs+'s':''}</span></div><div class="agent-progress-rail">${phases.map(([k,label],i)=>`<div class="agent-phase ${done(k)?'done':''} ${active===k&&!t.done?'active':''}"><i>${done(k)?'✓':i+1}</i><span>${label}</span></div>${i<phases.length-1?'<em></em>':''}`).join('')}</div></div>`}
+async function retry(){if(!lastReq||busy)return;const req=lastReq;if(req.job&&req.jobId){try{if(!ensureProviderChoice(()=>retry()))return;const j=await api('/api/jobs/'+encodeURIComponent(req.jobId)+'/retry','POST',{});turns.pop();await restoreJobById(j.job_id);return}catch(e){toast('Could not retry: '+e.message);return}}turns.pop();if(req.job)return startJob(req.q,req.label,req.kind,req.options);startStream(req.url,req.label,req.force)}
+function agentProgress(t){
+ if(!t||CHATLIKE.includes(t.kind))return'';
+ const phases=[['plan','Plan'],['gen','Generate'],['simulate','Simulate'],['analyze','Analyze'],['refine','Refine']];
+ const done=k=>t.steps.some(s=>s.key===k&&!s.warn);
+ const circuit=t.kind==='circuit'||!!t.jobId;
+ // Research has its own stages and does not necessarily generate a circuit.
+ const research=[['plan','Plan'],['search','Research'],['math','Explain'],['write','Write'],['verify','Verify']];
+ const list=circuit?phases:research;
+ const active=t.done?'':(list.find(([k])=>!done(k))||[])[0];
+ const status=t.cancelling?'Cancelling':t.cancelError?'Cancel failed':t.progressError?'Progress unavailable':t.err||t.jobStatus==='failed'?'Failed':t.jobStatus==='cancelled'?'Cancelled':t.done?'Complete':'Working';
+ return `<div class="agent-progress" aria-label="Agent progress"><div class="agent-progress-head"><b>${status}</b><span>${t.jobId?'Background job':'Live run'}${t.secs?' · '+t.secs+'s':''}</span></div><div class="agent-progress-rail">${list.map(([k,label],i)=>`<div class="agent-phase ${done(k)?'done':''} ${active===k&&!t.err&&!t.progressError?'active':''}"><i>${done(k)?'✓':i+1}</i><span>${label}</span></div>${i<list.length-1?'<em></em>':''}`).join('')}</div></div>`
+}
 function renderThread(){const solo=turns.length&&turns.every(t=>CHATLIKE.includes(t.kind)||(t.communication&&!(t.final&&t.final.communication)))&&!ART;$('#thread').classList.toggle('wide',!!solo);$('#panel').style.display=solo?'none':'';
  const last=turns[turns.length-1];if(last)$('#tbadge').textContent=last.badge;const hasPanel=turns.some(t=>t.final&&!CHATLIKE.includes(t.kind)&&!(t.communication&&!t.final.communication));$('#showpanel').style.display=hasPanel?'':'none';
  const sc=$('#tscroll');const near=sc.scrollHeight-sc.scrollTop-sc.clientHeight<120;
- const turnHTML=(t,ti)=>{const agentic=!CHATLIKE.includes(t.kind);
-  const st=t.steps.map((s,i)=>{const lastS=!t.done&&i===t.steps.length-1;return `<div class="st"><span class="ic ${s.warn?'warn':lastS?'run':''}">${s.warn?'!':lastS?'':'&#10003;'}</span><div><b>${esc(s.title)}</b><small>${esc(s.detail)}</small></div><span class="t">${s.time?s.time.toFixed(1)+'s':''}</span></div>`}).join('');
+ const turnHTML=(t,ti)=>{const agentic=!CHATLIKE.includes(t.kind),candidate=t.plan||(t.final&&t.final.plan),plan=candidate&&Array.isArray(candidate.sub_questions)?candidate:null;
+  const st=t.steps.map((s,i)=>{const lastS=false;return `<div class="st"><span class="ic ${s.warn?'warn':lastS?'run':''}">${s.warn?'!':lastS?'':'&#10003;'}</span><div><b>${esc(s.title)}</b><small>${esc(s.detail)}</small></div><span class="t">${s.time?s.time.toFixed(1)+'s':''}</span></div>`}).join('');
   const src=(t.final&&t.final.sources||[]).slice(0,8).map(s=>`<a class="chip" ${s.url&&s.url.startsWith('http')?`href="${esc(s.url)}" target="_blank" rel="noopener"`:''}>[${s.n}] ${esc((s.title||'').slice(0,34))}${(s.title||'').length>34?'...':''}</a>`).join('');
-  const body=t.done&&t.final&&(t.final.answer||t.final.circuit)?(agentic&&t.final.takeaway?md(t.final.takeaway)+'<div style="margin-top:6px"><a class="chip" onclick="tab=\'report\';renderPanel();$(\'#panel\').classList.add(\'show\')">Read the full report</a></div>':t.final.answer?md(t.final.answer):summaryText(t.final)):(t.live&&!agentic?md(t.live,!t.done)+(t.done?'':'<span class="caret"></span>'):(t.done&&t.stopped&&t.answer?md(t.answer):''));
-  return `<div class="ub">${esc(t.q)}</div>`+(agentic&&PREF.steps&&(t.steps.length||!t.done)?agentProgress(t)+`<div class="run"><div class="h"><span>Execution trace</span><span>${t.steps.length} steps${t.secs?' · '+t.secs+'s':''}</span></div>${st||'<div class="st"><span class="ic run"></span><div><b>Starting</b></div><span></span></div>'}</div>`:'')+
+  const body=t.done&&t.final&&(t.final.answer||t.final.circuit)?(agentic&&t.final.takeaway?md(t.final.takeaway)+'<div style="margin-top:6px"><a class="chip" onclick="tab=\'report\';renderPanel();$(\'#panel\').classList.add(\'show\')">Read the full report</a></div>':t.final.answer?md(t.final.answer):summaryText(t.final)):(t.live&&!agentic?md(t.live,!t.done)+(t.done?'':'<span class="caret"></span>'):(t.done&&t.err&&t.live?md(t.live):(t.done&&t.stopped&&t.answer?md(t.answer):'')));
+  return `<div class="ub">${esc(t.q)}</div>`+(agentic&&PREF.steps&&(t.steps.length||!t.done)?agentProgress(t)+`<div class="run"><div class="h"><span>Execution trace</span><span>${t.steps.length} steps${t.secs?' · '+t.secs+'s':''}</span></div>${plan?`<details class="plan-details"><summary>Research plan</summary><b>Sub-questions</b><ul>${(plan.sub_questions||[]).map(x=>'<li>'+esc(x)+'</li>').join('')}</ul><b>Math concepts</b><ul>${(plan.math_concepts||[]).map(x=>'<li>'+esc(x)+'</li>').join('')}</ul>${(plan.warnings||[]).map(x=>'<p>'+esc(x)+'</p>').join('')}<div class="plan-actions"><button class="btn sm" onclick="downloadResearchPlan(${ti})">Download plan</button>${t.done&&!busy&&ti===turns.length-1?'<button class="btn sm" onclick="editResearchPlan('+ti+')">Edit and rerun plan</button>':''}</div></details>`:''}${st}${!t.done&&!t.err&&!t.progressError?'<div class="st running-step" role="status"><span class="ic run"></span><div><b>'+esc(t.activity||'Agent working')+'</b><small>Waiting for the next result…</small></div></div>':''}</div>`:'')+
+  (!PREF.steps&&plan&&t.done&&!busy&&ti===turns.length-1?'<button class="btn sm" onclick="editResearchPlan('+ti+')">Edit research plan</button>':'')+
   `<div class="ans">${body}</div>`+(t.err&&t.done?`<div class="errbox"><span><b>${t.jobStatus==='cancelled'?'Run cancelled':'Run failed'}</b><br>${esc(t.err)}</span>${ti===turns.length-1&&lastReq?'<button class="btn sm" onclick="retry()">Retry</button>':''}</div>`:'')+(t.stopped?`<div style="color:var(--mut);font-size:12px">Stopped. ${ti===turns.length-1&&lastReq?'<a class="chip" onclick="retry()">Retry</a>':''}</div>`:'')+
   (t.cancelling?'<div role="status">Cancelling… awaiting server acknowledgement.</div>':'')+
   (t.cancelError||t.progressError?`<div class="errbox" role="status"><span>${esc(t.cancelError||t.progressError)}</span>${jobSession&&jobSession.t===t&&jobSession.paused?'<button class="btn sm" onclick="resumeJob()">Reconnect</button>':''}</div>`:'')+
@@ -253,7 +353,7 @@ function renderThread(){const solo=turns.length&&turns.every(t=>CHATLIKE.include
  if(!root||root.dataset.n===undefined){sc.innerHTML='<div data-n="0"></div>';root=sc.firstElementChild}
  while(root.children.length>turns.length)root.lastElementChild.remove();
  turns.forEach((t,ti)=>{const h=turnHTML(t,ti);let el=root.children[ti];if(!el){el=document.createElement('div');el.className='turn';root.appendChild(el);el._h=null}
-  if(el._h!==h){const fresh=el._h===null;el.innerHTML=h;el._h=h;if(!fresh)el.classList.add('still')}});
+  if(el._h!==h){const fresh=el._h===null,planOpen=el.querySelector('.plan-details')?.open;el.innerHTML=h;if(planOpen)el.querySelector('.plan-details')?.setAttribute('open','');el._h=h;if(!fresh)el.classList.add('still')}});
  if(near||!last||!last.done)sc.scrollTop=sc.scrollHeight}
 function summaryText(f){const b=f.before_stats,a=f.after_stats;if(!f.circuit)return'';return `Built a ${f.circuit.n}-qubit circuit with ${f.stats.gates} gates, depth ${f.stats.depth} and ${f.stats.cnot_count} CNOT${f.stats.cnot_count===1?'':'s'}.`+(f.expected_mass!=null?` Ideal probability on the expected outcomes is ${(f.expected_mass*100).toFixed(1)}%, and ${(f.noisy_expected_mass*100).toFixed(1)}% under noise.`:'')+(b&&a&&b.cnot_count!==a.cnot_count?` The refinement cut CNOTs from ${b.cnot_count} to ${a.cnot_count}.`:'')}
 function followWith(q){submit(q)}
@@ -285,7 +385,7 @@ function renderPanel(){const t=cur,f=t&&t.final;if(ART&&(tab==='sim'||tab==='rev
  $('#exportnb').style.display=$('#exportpdf').style.display=t&&t.runId?'':'none';$('#exportnb').onclick=()=>{location='/api/library/'+t.runId+'/notebook'};$('#sharebtn').style.display=t&&t.runId?'':'none';$('#sharebtn').onclick=async()=>{try{const j=await api('/api/library/'+t.runId+'/share','POST',{});await navigator.clipboard.writeText(j.url).catch(()=>{});toast('Read-only link copied: '+j.url)}catch(e){toast(e.message)}};$('#exportpdf').onclick=()=>{location='/api/library/'+t.runId+'/report.pdf'};
  const replay=$('#replayrun');replay.style.display=t&&t.runId&&f&&f.params&&f.kind&&f.series?'':'none';replay.onclick=()=>replaySavedExperiment(t.runId);
  if(!f){box.innerHTML=t&&!t.done?'<div class="skel"></div><div class="skel" style="width:70%"></div><div class="skel" style="width:85%"></div>':'<div class="empty">Nothing to show yet.</div>';return}
- if(f.communication&&tab==='results'){renderCommunicationResult(f.communication.protocol||'bb84',f.communication);return}if(tab==='circuit')box.innerHTML=tabCircuit(f);else if(tab==='state')box.innerHTML=tabState(f);else if(tab==='3d'){box.innerHTML=tab3d(f)}else if(tab==='results')box.innerHTML=tabResults(f);else if(tab==='report')box.innerHTML=tabReport(f);else if(tab==='compare'){box.innerHTML='<div class="skel"></div>';tabCompare()}}
+ if(f.communication&&tab==='results'){renderCommunicationResult(f.communication.protocol||'bb84',f.communication);return}if(tab==='circuit')box.innerHTML=tabCircuit(f);else if(tab==='state')box.innerHTML=tabState(f);else if(tab==='3d'){box.innerHTML=tab3d(f)}else if(tab==='results')box.innerHTML=tabResults(f);else if(tab==='evidence')box.innerHTML=tabEvidence(f);else if(tab==='report')box.innerHTML=tabReport(f);else if(tab==='compare'){box.innerHTML='<div class="skel"></div>';tabCompare()}}
 function workflowCard(f){const w=f.workflow;if(!w)return'';const labels=(w.phases||[]).map(p=>`<span class="tg ${p.status==='completed'?'ok':p.status==='not_needed'?'gray':'amber'}">${p.status==='completed'?'✓ ':''}${esc(p.label)}</span>`).join(' <span style="color:var(--mut)">→</span> ');const v=w.verification||{},i=w.improvements||{};return `<div class="card" style="border-color:var(--teal)"><div class="hh"><h4 style="margin:0">Agent workflow</h4><span class="tg ok">${esc(w.status||'completed')}</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0 10px">${labels}</div><div style="display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:12px"><span>Expected result <b style="color:var(--tx)">${v.expected_probability==null?'—':(v.expected_probability*100).toFixed(1)+'%'}</b></span><span>Noisy result <b style="color:var(--tx)">${v.noisy_expected_probability==null?'—':(v.noisy_expected_probability*100).toFixed(1)+'%'}</b></span><span>Depth <b style="color:var(--tx)">${i.depth_before??'—'} → ${i.depth_after??'—'}</b></span><span>CNOT-equivalent <b style="color:var(--tx)">${i.cnot_before??'—'} → ${i.cnot_after??'—'}</b></span><span>Routing SWAPs <b style="color:var(--tx)">${i.swaps_before??i.swaps??0} → ${i.swaps_after??i.swaps??0}</b></span></div></div>`}
 function tabCircuit(f){if(!f.circuit)return`<div class="empty">This run has no circuit. See the Report and Results tabs.</div>`;const n=f.circuit.n,stage=view_ba==='draft'?'draft':view_ba==='routed'&&f.before_transpiled?'routed':'after',c=stage==='draft'&&f.before_circuit?f.before_circuit:stage==='routed'?f.before_transpiled:f.circuit,st=stage==='draft'?f.before_circuit_stats||f.before_stats:stage==='routed'?f.before_stats:f.after_stats||f.stats;
  const lin=f.hardware==='linear',pairs=(f.before_circuit||f.circuit).gates.filter(g=>g.q.length===2&&Math.abs(g.q[0]-g.q[1])>1).map(g=>g.q.join('-'));
@@ -310,12 +410,22 @@ function expCard(e){return `<div class="card"><h4>${esc(e.id||'')} ${esc(e.kind)
 function tabResults(f){let h='';if(f.series&&f.kind)h+=expCard(f);(f.experiments||[]).forEach(e=>h+=expCard(e));
  if(f.maths_checks&&f.maths_checks.length)h+=`<div class="card"><h4>Maths checks (computed)</h4>${f.maths_checks.map(m=>`<div style="margin:4px 0"><span class="tg ${m.ok?'ok':m.ok===false?'warn':'gray'}">${m.ok?'verified':m.ok===false?'failed':'not checkable'}</span> ${esc(m.statement||'')} <small style="color:var(--mut)">${esc(m.method||m.error||'')}</small></div>`).join('')}</div>`;
  return h||'<div class="empty">No simulation or computed checks in this run.</div>'}
+function tabEvidence(f){
+ const rows=f.report_evidence||[];
+ if(rows.length)return '<div class="card"><h4>Claim evidence</h4><p>Report citations and extracted passages. A citation or text match does not establish entailment.</p>'+
+ rows.map(e=>'<div class="card"><b>'+esc(e.claim)+'</b>'+(e.passages||[]).map(p=>'<blockquote>'+esc(p)+'</blockquote>').join('')+
+ (!(e.passages||[]).length?'<small>No extracted passage available for this citation.</small>':'')+
+ '<p>'+(e.url&&/^https?:\/\//i.test(e.url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(e.url)+'">'+esc(e.title)+'</a>':esc(e.title))+'</p><small>'+esc(e.basis)+'</small></div>').join('')+'</div>';
+ const notes=f.evidence||[];
+ if(!notes.length)return '<div class="empty">No extracted evidence passages are available for this run.</div>';
+ return '<div class="card"><h4>Extracted notes</h4><p>These notes have not been linked to report sentences.</p>'+notes.map(e=>'<div class="card"><b>'+esc(e.claim)+'</b><blockquote>'+esc(e.quote)+'</blockquote><small>'+esc(e.match)+' text match · '+esc(e.basis)+'</small></div>').join('')+'</div>';
+}
 function tabReport(f){if(!f.answer&&!f.circuit)return`<div class="empty">No report for this run.</div>`;window._refs=f.sources||[];const src=((f.sources||[]).length?`<div class="chips" style="margin:6px 0"><button class="btn sm" onclick="exportRefs('bibtex')">BibTeX</button><button class="btn sm" onclick="exportRefs('ris')">RIS</button><button class="btn sm" onclick="exportRefs('csl-json')">CSL-JSON</button><button class="btn sm" onclick="verifyRefs(this)">Check references</button></div><div id="refcheck"></div>`:'')+(f.sources||[]).map(s=>`<div style="margin:5px 0"><span class="badge">${s.n}</span> ${s.url&&s.url.startsWith('http')?`<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`:esc(s.title)} <small style="color:var(--mut)">${esc((s.authors||[]).slice(0,3).join(', '))} ${s.year?'('+s.year+')':''}</small></div>`).join('');
  const sr=f.self_review,self=sr?(()=>{const c=sr.counts,chk=c.supported+c.partially_supported+c.contradicted,unc=sr.claims-chk;return `<div class="card"><div class="hh"><h4 style="margin:0">Self-check</h4><span>claims in this answer vs the papers I retrieved${sr.basis?' ('+sr.basis.fulltext+' of '+sr.basis.total+' read in full text)':''}</span></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px"><span class="tg ok">${c.supported} supported</span><span class="tg amber">${c.partially_supported} partly</span><span class="tg bad">${c.contradicted} contradicted</span><span class="tg gray">${unc} not covered by the retrieved text</span></div>${sr.flagged.filter(x=>x.verdict!=='needs_source'&&x.verdict!=='unverifiable').map(x=>`<div style="margin:6px 0;font-size:12.5px"><span class="tg ${VT[x.verdict]?VT[x.verdict][0]:'gray'}">${(VT[x.verdict]||[0,x.verdict])[1]}</span> ${esc(x.text)}<small style="display:block;color:var(--mut)">${esc(x.reason||'')}</small></div>`).join('')}<div style="color:var(--mut);font-size:11.5px">Rule-based check against ${sr.basis&&sr.basis.fulltext?'the full text of '+sr.basis.fulltext+' papers and the abstracts of the rest':'abstracts only (full text was not available)'}; an answer can still be right where the retrieved text is silent.</div></div>`})():'';
  const wn=(f.warnings||[]).map(w=>`<div class="errbox" style="color:var(--warn);border-color:var(--warn)"><span>${esc(w)}</span></div>`).join('');
  return `${wn}${self}<div class="card"><div class="hh"><h4 style="margin:0">Report</h4><span>${f.conversational?(f.web?'web sources':'conversational, not source-cited'):f.no_sources?'no relevant papers retrieved, not source-cited':f.verified?'citations verified':'not fully verified'}</span></div><div class="ans">${f.answer?md(f.answer):summaryText(f)}</div></div>${src?`<div class="card"><h4>Sources</h4>${src}</div>`:''}`}
 async function tabCompare(){const ids=saved.length?saved:await api('/api/library');saved=ids;$('#pscroll').innerHTML=`<div class="card"><div class="hh"><h4 style="margin:0">Compare runs</h4><button class="btn pri sm" onclick="doCmp()">Compare selected</button></div>${ids.length?ids.slice(0,30).map(x=>`<label style="display:flex;gap:8px;margin:5px 0"><input type="checkbox" class="cmpc" value="${x.id}"> ${esc(x.title)} <small style="color:var(--mut)">${x.kind}</small></label>`).join(''):'<div class="empty">No saved runs yet.</div>'}</div><div id="cmpres"></div>`}
-async function doCmp(){const ids=$$('.cmpc').filter(c=>c.checked).map(c=>c.value);if(ids.length<2){$('#cmpres').innerHTML='<div class="empty">Select at least two runs.</div>';return}const d=await api('/api/library/compare?ids='+ids.join(','));
+async function doCmp(){const ids=$$('.cmpc').filter(c=>c.checked).map(c=>c.value);if(ids.length>4){$('#cmpres').innerHTML='<div class="empty">Select up to four runs.</div>';return}if(ids.length<2){$('#cmpres').innerHTML='<div class="empty">Select at least two runs.</div>';return}const d=await api('/api/library/compare?ids='+ids.join(','));
  $('#cmpres').innerHTML=`<div class="card"><h4>Side by side</h4><div style="overflow:auto"><table class="cmp"><tr><th></th>${d.runs.map(r=>`<th>${esc(r.title)}</th>`).join('')}</tr>${d.keys.map(k=>`<tr><td style="color:var(--mut)">${esc(k)}</td>${d.runs.map(r=>`<td>${r.metrics[k]==null?'-':esc(typeof r.metrics[k]==='object'?JSON.stringify(r.metrics[k]):String(r.metrics[k]))}</td>`).join('')}</tr>`).join('')}</table></div>${d.runs.some(r=>r.series&&r.series.length)?'<h4 style="margin-top:12px">Overlay</h4>'+chart(d.runs.filter(r=>r.series&&r.series.length).map(r=>({...r.series[0],name:r.title})),'','',560,250):''}</div>`}
 async function openSaved(id){const epoch=detachJob();if(es){es.close();es=null}busy=false;setBusy();const r=await api('/api/library/'+id);if(epoch!==jobEpoch||busy||!r.payload)return;const p=r.payload;const t={q:r.title,steps:[],kind:r.kind==='research'?'research':r.kind==='circuit'?'circuit':'experiment',badge:'Agent',done:true,runId:r.id,final:Object.assign({run_id:r.id},p)};if(r.kind==='experiment'){t.final={experiments:[],...p,answer:p.summary?'Experiment result (computed by simulation): '+JSON.stringify(p.summary):'',run_id:r.id}}
  if(r.kind==='optimize'){const fr=p.frames||[];t.final={circuit:p.optimized,before_circuit:fr[0]&&fr[0].circuit,stats:p.after_stats||{gates:p.optimized.gates.length,depth:p.after.depth,cnot_count:p.after.cx},before_stats:{depth:p.before.depth,cnot_count:p.before.cx,swaps:0},after_stats:{depth:p.after.depth,cnot_count:p.after.cx,swaps:0},hardware:'all',bloch:[],probs:null,answer:`CNOT count ${p.before.cx} to ${p.after.cx}. Equivalent to the original: ${p.equivalent?'yes':'NO'} (fidelity ${p.fidelity}).`,run_id:r.id}}
@@ -352,6 +462,8 @@ function goAcct(t){closeMenus();acctTab=t;show('acct')}
 $$('#acctseg button').forEach(b=>b.onclick=()=>{acctTab=b.dataset.a;renderAcct()});
 function renderAcct(){const u=ME&&ME.user;if(!u&&acctTab==='profile')acctTab='settings';$$('#acctseg button').forEach(b=>{b.classList.toggle('on',b.dataset.a===acctTab);if(b.dataset.a==='profile')b.style.display=u?'':'none'});const box=$('#acctbody');
  if(acctTab==='profile'){box.innerHTML=`<div class="card"><h4>Profile</h4><label class="field"><span>Name</span><input id="pf-name" value="${esc(u.name||'')}"></label><label class="field"><span>Email</span><input value="${esc(u.email)}" disabled></label><div style="margin-top:12px"><button class="btn pri" onclick="saveProfile()">Save</button></div></div>
+  <div class="card"><h4>Your data</h4><p><a class="btn" href="/api/account/export" download>Export account data</a> <button class="btn" onclick="deleteAccount()">Delete account</button> <a href="/privacy">Privacy notice</a></p></div>
+  <div class="card"><h4>Research retention</h4><p>Automatically remove older saved chats and run files. Zero keeps them until you delete your account.</p><label>Days <input id="retention-days" type="number" min="0" max="365" value="${Number(u.settings?.retention_days)||0}"></label> <button class="btn" onclick="saveRetention()">Save</button></div>
   <div class="card"><h4>Change password</h4><label class="field"><span>Current password</span><input id="pf-old" type="password" autocomplete="current-password"></label><label class="field"><span>New password (8+ characters)</span><input id="pf-new" type="password" autocomplete="new-password"></label><div style="margin-top:12px"><button class="btn" onclick="savePw()">Update password</button></div></div>`}
  else if(acctTab==='settings'){box.innerHTML=`<div class="card"><h4>Hosted AI processing</h4><div class="togg" id="provider-choice"><button data-hosted="0" class="${ME&&ME.provider_consent!=='remote'?'on':''}">Local only</button><button data-hosted="1" class="${ME&&ME.provider_consent==='remote'?'on':''}">Allow hosted</button></div><div style="color:var(--mut);font-size:12px;margin-top:8px">Hosted providers receive the prompts and relevant context you submit. Local-only requires Ollama or MLX to be installed; literature search can still contact its selected search sources.</div></div>
   <div class="card"><h4>Appearance</h4><div class="togg" id="thm"><button data-t="light" class="${PREF.theme==='light'?'on':''}">Light</button><button data-t="dark" class="${PREF.theme==='dark'?'on':''}">Dark</button></div></div>
@@ -363,6 +475,10 @@ function renderAcct(){const u=ME&&ME.user;if(!u&&acctTab==='profile')acctTab='se
  else{refreshMe().then(()=>{const us=ME.usage,t=us.today,lim=ME.limit,days=(us.days||[]).slice(-14),mx=Math.max(1,...days.map(d=>d.tokens||0));
   box.innerHTML=`<div class="card"><h4>Today</h4><div class="g3"><div class="tile"><small>Tokens (est.)</small><b>${fmtN(t.tokens)}</b></div><div class="tile"><small>Model calls</small><b>${t.calls}</b></div><div class="tile"><small>Runs</small><b>${t.runs}</b></div></div><div class="meter" style="height:7px;margin-top:12px"><i style="width:${Math.min(100,t.tokens/lim*100)}%"></i></div><div style="color:var(--mut);font-size:12px">${fmtN(t.tokens)} of ${fmtN(lim)} daily allowance${ME.user?'':' (guests get a smaller allowance)'}. Resets each day.</div></div>
   <div class="card"><h4>Last 14 days</h4>${days.length?`<div class="bars" style="height:170px">${days.map(d=>`<div style="justify-content:flex-end"><em>${fmtN(d.tokens||0)}</em><i class="top" style="height:${Math.max(3,(d.tokens||0)/mx*120)}px"></i><span>${String(d.day||'').slice(5)}</span></div>`).join('')}</div>`:'<div class="empty">No usage yet.</div>'}<div style="color:var(--mut);font-size:12px;margin-top:8px">Tokens are estimated from text length, so treat them as approximate. All time: ${fmtN(us.total_tokens||0)}.</div></div>`})}}
+async function saveRetention(){try{const days=Number($('#retention-days').value);if(!Number.isInteger(days)||days<0||days>365)throw new Error('Enter 0–365 days');ME=await api('/api/me','PATCH',{settings:{retention_days:days}});toast('Retention saved')}catch(e){toast(e.message)}}
+async function deleteAccount(){const password=prompt('Enter your current password to permanently delete your account and saved work.');if(!password)return;if(!confirm('Permanently delete your account?'))return;
+ try{await api('/api/account','DELETE',{password});location.assign('/')}catch(e){toast(e.message)}}
+async function sendFeedback(){const message=prompt('Describe the issue or suggestion. Do not include passwords or private research.');if(!message)return;try{await api('/api/feedback','POST',{message:message.slice(0,2000)});toast('Feedback received')}catch(e){toast(e.message)}}
 async function saveProfile(){try{ME=await api('/api/me','PATCH',{name:$('#pf-name').value});paintAcct();toast('Saved')}catch(e){toast(e.message)}}
 async function savePw(){try{await api('/api/me','PATCH',{password:$('#pf-new').value,old_password:$('#pf-old').value});$('#pf-old').value=$('#pf-new').value='';toast('Password updated')}catch(e){toast(e.message)}}
 function openAuth(m){closeMenus();const up=m==='signup';$('#authc').innerHTML=`<h3>${up?'Create your account':'Welcome back'}</h3><p>${up?'Keep your chats, reports and settings.':'Sign in to continue.'}</p>
@@ -378,8 +494,8 @@ async function doAuth(m){const em=$('#au-email').value.trim(),pw=$('#au-pw').val
  const label=go.textContent;go.disabled=true;go.textContent=m==='signup'?'Creating account...':'Signing in...';
  try{await api('/api/auth/'+m,'POST',{email:em,password:pw,name:nm});closeAuth();await refreshMe();applyUserPrefs();sideList();toast(m==='signup'?'Account created. Welcome!':'Signed in')}
  catch(e){err.textContent=e.message;go.disabled=false;go.textContent=label}}
-async function logout(){closeMenus();await api('/api/auth/logout','POST',{}).catch(()=>{});await refreshMe();sideList();if(view==='acct')show('home');toast('Signed out')}
-function applyUserPrefs(){const s=ME&&ME.user&&ME.user.settings;if(s){if(s.theme)setTheme(s.theme,false);if(s.speed!==undefined)PREF.speed=s.speed;localStorage.setItem('qr_pref',JSON.stringify(PREF));$$('[data-speed]').forEach(e=>e.innerHTML=speedName()+' '+ICON.chev)}}
+async function logout(){closeMenus();await api('/api/auth/logout','POST',{}).catch(()=>{});await refreshMe();sideList();location.assign('/welcome')}
+function applyUserPrefs(){const s=ME&&ME.user&&ME.user.settings;if(s){if(s.theme)setTheme(s.theme,false);if(s.speed!==undefined)PREF.speed=s.speed;if(s.mode)PREF.agentMode=s.mode==='agent';localStorage.setItem('qr_pref',JSON.stringify(PREF));$$('[data-speed]').forEach(e=>e.innerHTML=speedName()+' '+ICON.chev)}}
 
 /* ================= paper review (claim ledger + revised paper) ================= */
 let REV={lib:'arxiv',libs:null,res:null,busy:false,err:'',filter:'all'};
@@ -517,7 +633,7 @@ commActions?.querySelector('[data-comm-qrng]')?.addEventListener('click',()=>run
 const EMBED=new URLSearchParams(location.search).get('embed');
 if(EMBED){document.body.classList.add('embed');window.addEventListener('load',()=>{show(EMBED==='rev'?'rev':'sim');const m=location.hash.match(/c=([^&]+)/);if(m&&EMBED==='sim'){try{loadCircuit(JSON.parse(atob(decodeURIComponent(m[1]))))}catch(e){console.error(e)}}})}
 setTheme(PREF.theme,false);mountComposers();setBusy();initCommConsole();
-refreshMe().then(applyUserPrefs);sideList();
+refreshMe().then(()=>{applyUserPrefs();restoreActiveJob()});sideList();
 
 
 /* ---- references: export for Zotero/Mendeley/EndNote, verify against Crossref + OpenAlex + Semantic Scholar ---- */
@@ -533,3 +649,47 @@ async function verifyRefs(btn){
     box.innerHTML=j.results.map(x=>`<div style="margin:3px 0;font-size:12px"><span class="badge" style="${x.status==='retracted'||x.status==='not_found'?'background:var(--bad,#c0392b);color:#fff':''}">${L[x.status]||x.status}</span> ${esc(x.title)}</div>`).join('')}
   catch(e){box.innerHTML='<small style="color:var(--mut)">Reference check failed: '+esc(String(e.message||e))+'</small>'}
   btn.disabled=false}
+
+// Edit a bounded research plan and execute the approved version.
+let editingPlan=null;
+function downloadResearchPlan(i){
+ const t=turns[i],p=t&&(t.plan||(t.final&&t.final.plan));if(!p)return;
+ const data={schema_version:1,question:t.q,mode:(t.final&&t.final.mode)||(t.route&&t.route.mode)||'fast',
+  sub_questions:p.sub_questions||[],math_concepts:p.math_concepts||[],experiment:p.experiment_spec||null,seminal:p.seminal||[]};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const link=document.createElement('a');link.href=url;link.download='qubit-research-plan.json';link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function editResearchPlan(i){
+ if(busy)return;
+ const t=turns[i],p=t&&(t.plan||(t.final&&t.final.plan));if(!p)return;
+ editingPlan={question:t.q,mode:(t.final&&t.final.mode)||(t.route&&t.route.mode)||'fast',plan:p};
+ const d=$('#plan-editor');$('#plan-questions').value=(p.sub_questions||[]).join('\n');
+ $('#plan-concepts').value=(p.math_concepts||[]).join('\n');
+ const spec=p.experiment_spec||null;$('#plan-experiment-label').style.display=spec?'':'none';
+ $('#plan-experiment').checked=!!spec;$('#plan-experiment-name').textContent=spec?'Include simulation: '+spec.kind:'Include proposed simulation';$('#plan-editor-error').textContent='';
+ d.showModal();$('#plan-questions').focus();
+}
+$('#plan-cancel').onclick=()=>$('#plan-editor').close();
+$('#plan-editor-form').onsubmit=async ev=>{
+ ev.preventDefault();if(!editingPlan||busy)return;
+ const e=editingPlan,lines=id=>$(id).value.split(/\n/).map(x=>x.trim()).filter(Boolean);
+ const questions=lines('#plan-questions'),concepts=lines('#plan-concepts');
+ const limits={fast:[2,1],shallow:[2,1],deep:[4,3]}[e.mode]||[2,1];
+ const error=$('#plan-editor-error'),button=$('#plan-run');
+ if(!questions.length||questions.length>limits[0]||concepts.length>limits[1]||[...questions,...concepts].some(x=>x.length<3||x.length>240)){
+  error.textContent='Use 1–'+limits[0]+' questions and up to '+limits[1]+' concepts, each 3–240 characters.';return;
+ }
+ button.disabled=true;error.textContent='';
+ try{
+  const r=await api('/api/research/plans','POST',{question:e.question,mode:e.mode,sub_questions:questions,math_concepts:concepts,
+   experiment:$('#plan-experiment').checked?(e.plan.experiment_spec||null):null,seminal:e.plan.seminal||[]});
+  $('#plan-editor').close();editingPlan=null;startChat(e.question,'research',e.question,e.mode,r.plan_id);
+ }catch(err){error.textContent=err.message}finally{button.disabled=false}
+};
+
+// The workspace brand returns to the empty chat composer.
+$('#workspace-home')?.addEventListener('click',event=>{
+ if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();newChat();
+});

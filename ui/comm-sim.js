@@ -1,8 +1,23 @@
 /* Communication workspace: the same output-tab pattern as the circuit simulator. */
-const COMM={tab:'3d',result:null,body:null,query:'bb84',lab:null,angle:0,run:0};
+const COMM={tab:'3d',scene:null,result:null,body:null,query:'bb84',lab:null,angle:0,run:0};
 const commEl=id=>document.getElementById(id);
 const commSafe=value=>esc(value==null?'—':value);
 const commPct=value=>Number.isFinite(Number(value))?(Number(value)*100).toFixed(1)+'%':'—';
+function customCommScene(){
+ if(commEl('comm-scenario').value!=='custom')return null;
+ const distance=Math.max(.001,Number(commEl('comm-distance').value)||.001);
+ const attenuation=Math.max(0,Number(commEl('comm-attenuation').value)||0);
+ const extra=Math.max(0,Number(commEl('comm-extra-loss').value)||0);
+ const environment=commEl('comm-environment').value;
+ return {name:commEl('comm-scenario-name').value.trim()||'Custom link',sender:commEl('comm-sender').value.trim()||'Alice',receiver:commEl('comm-receiver').value.trim()||'Bob',environment,distance,attenuation,extra,loss:distance*attenuation+extra};
+}
+function updateCustomBudget(){
+ const scene=customCommScene(),note=commEl('comm-budget-note');
+ if(!scene||!note)return;
+ const loss=Math.min(60,scene.loss);
+ commEl('comm-loss').value=loss.toFixed(2);
+ note.textContent='Calculated loss: '+scene.loss.toFixed(2)+' dB'+(scene.loss>60?' (simulation capped at 60 dB).':'.')+' BB84 applies this loss in the backend. Other protocols currently use ideal detection. For free-space links, use additional loss for pointing and optics.';
+}
 function commConfig(query='bb84'){
  const body=communicationBody(query);
  body.transmissions=Math.min(4096,Math.max(64,Number(commEl('comm-transmissions').value)||512));
@@ -11,6 +26,7 @@ function commConfig(query='bb84'){
  body.eve_probability=Number(commEl('comm-eve').value)/100;
  body.loss_db=Number(commEl('comm-loss').value)||0;
  body.detector_efficiency=Number(commEl('comm-detector').value)/100;
+ const scene=customCommScene();if(scene)body.loss_db=Math.min(60,scene.loss);
  body.message=commEl('comm-message').value.trim()||'Quantum research confirmed';
  if(query.includes('noise')&&body.channel_error===0)body.channel_error=.05;
  if(query.includes('eve')&&body.eve_probability===0)body.eve_probability=1;
@@ -23,7 +39,7 @@ function runConfiguredCommunication(){
 }
 async function runCommunicationInSimulator(query='bb84',override={}){
  const request=++COMM.run,body=Object.assign(commConfig(query),override),box=commEl('comm-run-result');
- COMM.query=query;COMM.body=body;COMM.result=null;COMM.lab=null;
+ COMM.query=query;COMM.body=body;COMM.scenario=commEl('comm-scenario').value;COMM.scene=customCommScene();COMM.result=null;COMM.lab=null;
  box.innerHTML='<div class="card"><div class="skel"></div><p>Running the selected protocol…</p></div>';
  try{const result=await api('/api/communication/run','POST',body);if(request!==COMM.run)return;COMM.result=result;paintCommunication()}
  catch(error){if(request!==COMM.run)return;box.innerHTML=`<div class="errbox"><b>Simulation failed</b><p>${commSafe(error.message)}</p></div>`}
@@ -46,7 +62,7 @@ function commBars(){const e=COMM.result||{},s=e.stats||e.summary||{},tx=COMM.bod
 }
 function commScene(){return `<div id="comm-3d-host"></div>${commBars()}${commStats().join('')}`}
 function commMount3D(){const host=commEl('comm-3d-host');if(!host||!window.QKD3D)return;const b=COMM.body||{},raw=b.lab_protocol&&b.mode==='lab'?b.lab_protocol:b.mode,p=({b92:'b92',e91:'e91',qrng:'qrng',network:'network'})[raw]||'bb84';
- QKD3D.mount(host,{protocol:p,result:COMM.result,body:b,scenario:commEl('comm-scenario')?.value||'lab',eve:Number(b.eve_probability||0),noise:Number(b.channel_error||0)})}
+ QKD3D.mount(host,{protocol:p,result:COMM.result,body:b,scenario:COMM.scenario||'lab',eve:Number(b.eve_probability||0),noise:Number(b.channel_error||0),scene:COMM.scene})}
 commEl('comm-scenario')?.addEventListener('change',e=>{const sc=(window.QKD3D?.SCEN[e.target.value]||{});if(sc.km!==undefined&&e.target.value!=='custom'){commEl('comm-loss').value=Math.min(60,sc.loss!==undefined?sc.loss:+(sc.km*0.2).toFixed(1))}});
 function commRows(){const e=COMM.result||{};return e.raw_trace||e.rows||e.state_vector_trace||e.chsh_rows||e.stages||e.events||e.timeline||[]}
 function commTrace(){const rows=commRows();if(!rows.length){const e=COMM.result||{},s=e.stats||e.summary||{},events=e.events||e.timeline||[];return `<div class="card"><div class="hh"><h4>Observable protocol stages</h4><span>aggregate result</span></div><div class="comm-stage-summary">${(events.length?events:[{stage:'Prepare',detail:'Protocol inputs and quantum states initialized'},{stage:'Channel / measurement',detail:'The configured channel model was sampled'},{stage:'Analyze',detail:'The backend calculated the returned metrics'},{stage:'Decision',detail:'Inspect the Results and Explain tabs for interpretation'}]).map((x,i)=>`<article><b>${i+1}</b><div><strong>${commSafe(x.stage||x.actor||'Stage')}</strong><small>${commSafe(x.detail||x.description||'Completed')}</small></div></article>`).join('')}</div><p class="comm-visual-note">This protocol reports aggregate measurements. Use the Results tab for the measured values, and Full lab trace when you need individual records.</p><details><summary>Returned summary</summary><pre class="circ">${commSafe(JSON.stringify(s,null,2))}</pre></details></div>`}
@@ -80,7 +96,36 @@ function paintCommunication(){const box=commEl('comm-run-result');updateCommExpl
 commEl('comm-tabs')?.addEventListener('click',event=>{const b=event.target.closest('[data-ctab]');if(b)setCommTab(b.dataset.ctab)});
 commEl('comm-tabs')?.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;const tabs=[...commEl('comm-tabs').querySelectorAll('button')],i=tabs.indexOf(document.activeElement);if(i<0)return;event.preventDefault();const b=tabs[(i+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];b.focus();setCommTab(b.dataset.ctab)});
 function updateCommControls(){const p=commEl('comm-protocol').value,bb84=p==='bb84',qrng=p==='qrng',keyUse=bb84||p==='network';for(const id of ['comm-loss','comm-detector']){commEl(id).disabled=!bb84;commEl(id).title=bb84?'Applied to the BB84 detection model':'Available for BB84 only'}for(const id of ['comm-noise','comm-eve'])commEl(id).disabled=qrng;commEl('comm-message').disabled=!keyUse}commEl('comm-protocol')?.addEventListener('change',updateCommControls);updateCommControls();
-commEl('comm-scenario')?.addEventListener('change',event=>{commEl('comm-scenario-name').disabled=event.target.value!=='custom';if(event.target.value==='custom')commEl('comm-scenario-name').focus();const values={'lab':[0,100,0],'living-room':[2,100,0],'metro-fiber':[3,85,12],'data-center':[1,98,3],hospital:[2,92,8]}[event.target.value];if(!values)return;commEl('comm-noise').value=values[0];commEl('comm-detector').value=values[1];commEl('comm-loss').value=values[2];commEl('comm-noise').dispatchEvent(new Event('input'))});
+commEl('comm-scenario')?.addEventListener('change',event=>{commEl('comm-scenario-name').disabled=event.target.value!=='custom';commEl('comm-custom-scene').hidden=event.target.value!=='custom';if(event.target.value==='custom'){updateCustomBudget();commEl('comm-scenario-name').focus();}const values={'lab':[0,100,0],'living-room':[2,100,0],'metro-fiber':[3,85,12],'data-center':[1,98,3],hospital:[2,92,8],space:[1,85,25]}[event.target.value];if(!values)return;commEl('comm-noise').value=values[0];commEl('comm-detector').value=values[1];commEl('comm-loss').value=values[2];commEl('comm-noise').dispatchEvent(new Event('input'))});
+['comm-distance','comm-attenuation','comm-extra-loss','comm-environment'].forEach(id=>commEl(id)?.addEventListener('input',updateCustomBudget));
+function saveCommScene(){
+ const scene=customCommScene();if(!scene)return;
+ const data={version:1,scene,protocol:commEl('comm-protocol').value,
+  transmissions:Number(commEl('comm-transmissions').value),seed:Number(commEl('comm-seed').value),
+  noise:Number(commEl('comm-noise').value),eve:Number(commEl('comm-eve').value),
+  detector:Number(commEl('comm-detector').value),message:commEl('comm-message').value};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='qubit-communication-scenario.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+commEl('comm-save-scene')?.addEventListener('click',saveCommScene);
+commEl('comm-load-scene')?.addEventListener('change',async e=>{
+ const file=e.target.files[0],status=commEl('comm-scene-status');if(!file)return;
+ try{
+  if(file.size>100000)throw Error('Scenario file is too large.');
+  const data=JSON.parse(await file.text()),s=data.scene;
+  if(data.version!==1||!s||!['metro-fiber','data-center','hospital','living-room','space','lab'].includes(s.environment))throw Error('Unsupported scenario format.');
+  const values=[[s.distance,.001,40000],[s.attenuation,0,10],[s.extra,0,60],[data.transmissions,64,4096],[data.seed,0,4294967295],[data.noise,0,50],[data.eve,0,100],[data.detector,0,100]];
+  if(values.some(([v,min,max])=>typeof v!=='number'||!Number.isFinite(v)||v<min||v>max))throw Error('Scenario contains invalid settings.');
+  if(!['bb84','b92','e91','qrng','network'].includes(data.protocol))throw Error('Unsupported protocol.');
+  const set=(id,v)=>{commEl(id).value=String(v)};
+  set('comm-scenario','custom');commEl('comm-scenario').dispatchEvent(new Event('change'));
+  set('comm-scenario-name',String(s.name||'Custom link').slice(0,80));set('comm-sender',String(s.sender||'Alice').slice(0,32));set('comm-receiver',String(s.receiver||'Bob').slice(0,32));
+  set('comm-environment',s.environment);set('comm-distance',s.distance);set('comm-attenuation',s.attenuation);set('comm-extra-loss',s.extra);
+  set('comm-protocol',data.protocol);set('comm-transmissions',data.transmissions);set('comm-seed',data.seed);
+  set('comm-noise',data.noise);set('comm-eve',data.eve);set('comm-detector',data.detector);set('comm-message',String(data.message||'').slice(0,120));
+  ['comm-noise','comm-eve'].forEach(id=>commEl(id).dispatchEvent(new Event('input')));updateCustomBudget();status.textContent='Scenario loaded. Run to simulate.';
+ }catch(err){status.textContent=err.message}finally{e.target.value=''}
+});
 paintCommunication();
 
 /* ===== charts (inline SVG, app theme variables) and the right-hand communication panel ===== */

@@ -6,11 +6,12 @@ from circuit_agent import to_qasm
 def _load_local_env():
     path = os.path.join(os.path.dirname(__file__), ".env")
     if not os.path.exists(path): return
-    for line in open(path, encoding="utf-8"):
-        line=line.strip()
-        if not line or line.startswith("#") or "=" not in line: continue
-        key, value=line.split("=", 1); key=key.strip(); value=value.strip().strip('"').strip("'")
-        if value and key not in os.environ: os.environ[key]=value
+    with open(path, encoding="utf-8") as env_file:
+        for line in env_file:
+            line=line.strip()
+            if not line or line.startswith("#") or "=" not in line: continue
+            key, value=line.split("=", 1); key=key.strip(); value=value.strip().strip('"').strip("'")
+            if value and key not in os.environ: os.environ[key]=value
 _load_local_env()
 
 PROFILES = {"emulated_superconducting": dict(p1=0.001, p2=0.01, readout=0.02, coupling="linear", note="Generic superconducting-like profile (1q 0.1%, 2q 1%, readout 2%). An emulation, not a real device.")}
@@ -62,13 +63,13 @@ def _iqm_backend():
     tok = os.getenv("IQM_API_KEY") or os.getenv("RESONANCE_API_KEY")
     return IQMProvider(IQM_URL + os.getenv("IQM_DEVICE", IQM_DEVICE), token=tok).get_backend()
 
-def submit_iqm(c, shots, backend=None):
+def submit_iqm(c, shots, backend=None, owner=None):
     """QASM -> qiskit circuit (with measurements) -> transpile to IQM's native gates and the device topology -> run on IQM Resonance."""
     from qiskit import QuantumCircuit, transpile
-    dev = backend or _iqm_backend()
+    dev = backend if backend is not None else _iqm_backend()
     if c["n"] > dev.num_qubits: raise ValueError(f"{dev.name} has {dev.num_qubits} qubits")
     qc = QuantumCircuit.from_qasm_str(to_qasm(sim.lower(c))); isa = transpile(qc, backend=dev, optimization_level=1)
-    job = dev.run(isa, shots=shots); jid = uuid.uuid4().hex[:8]; _jobs[jid] = dict(job=job, device=f"IQM {os.getenv('IQM_DEVICE', IQM_DEVICE).capitalize()}", t=time.time(), n=c["n"])
+    job = dev.run(isa, shots=shots); jid = uuid.uuid4().hex; _jobs[jid] = dict(job=job, device=f"IQM {os.getenv('IQM_DEVICE', IQM_DEVICE).capitalize()}", t=time.time(), n=c["n"], owner=owner)
     return dict(job_id=jid, backend="iqm", real=True, device=_jobs[jid]["device"], status="queued")
 
 def to_sim_order(counts):
@@ -78,9 +79,21 @@ def to_sim_order(counts):
         key = str(k).replace(" ", "")[::-1]; out[key] = out.get(key, 0) + int(v)
     return out
 
-def job_status(jid):
+def job_status(jid, owner=None):
     j = _jobs.get(jid)
-    if not j: return dict(error="unknown job")
+    if not j or (owner is not None and j.get("owner") != owner): return dict(error="unknown job")
+    if j.get("kind") == "braket":
+        st = j["job"].state()
+        out = dict(job_id=jid, device=j["device"], status=st, real=True)
+        if st.upper() == "COMPLETED":
+            result = j["job"].result(); measured = list(result.measured_qubits)
+            counts = {}
+            for bits, count in result.measurement_counts.items():
+                ordered = ["0"] * j["n"]
+                for q, bit in zip(measured, str(bits)): ordered[q] = bit
+                key = "".join(ordered); counts[key] = counts.get(key, 0) + int(count)
+            out["counts"] = counts
+        return out
     st = str(j["job"].status())
     out = dict(job_id=jid, device=j["device"], status=st, real=True)
     if st.upper().endswith("DONE"):
@@ -90,7 +103,7 @@ def job_status(jid):
 
 
 # ------------------------------------------------------------------ IBM Quantum and AWS Braket
-def submit_ibm(c, shots, service=None, backend=None):
+def submit_ibm(c, shots, service=None, backend=None, owner=None):
     """OpenQASM -> qiskit circuit -> transpile for the least busy device -> SamplerV2 job. `service` / `backend` are injectable for offline tests."""
     from qiskit import QuantumCircuit
     from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
@@ -100,8 +113,8 @@ def submit_ibm(c, shots, service=None, backend=None):
     dev = backend or service.least_busy(operational=True, simulator=False, min_num_qubits=c["n"])
     qc = QuantumCircuit.from_qasm_str(to_qasm(sim.lower(c))); isa = generate_preset_pass_manager(backend=dev, optimization_level=1).run(qc)
     from qiskit_ibm_runtime import SamplerV2
-    job = SamplerV2(mode=dev).run([isa], shots=shots); jid = uuid.uuid4().hex[:8]
-    _jobs[jid] = dict(job=job, device=f"IBM {getattr(dev, 'name', 'device')}", t=time.time(), n=c["n"]); return dict(job_id=jid, backend="ibm", real=True, device=_jobs[jid]["device"], status="queued")
+    job = SamplerV2(mode=dev).run([isa], shots=shots); jid = uuid.uuid4().hex
+    _jobs[jid] = dict(job=job, device=f"IBM {getattr(dev, 'name', 'device')}", t=time.time(), n=c["n"], owner=owner); return dict(job_id=jid, backend="ibm", real=True, device=_jobs[jid]["device"], status="queued")
 
 _BRAKET = {"h": "h", "x": "x", "y": "y", "z": "z", "s": "s", "t": "t", "sdg": "si", "tdg": "ti", "id": "i", "cx": "cnot", "cz": "cz", "swap": "swap", "ccx": "ccnot"}
 def to_braket(c):
@@ -115,12 +128,12 @@ def to_braket(c):
         else: raise ValueError(f"gate {n} has no Braket mapping")
     return b
 
-def submit_braket(c, shots, device=None):
+def submit_braket(c, shots, device=None, owner=None):
     if device is None:
         from braket.aws import AwsDevice
         device = AwsDevice(os.environ["QRA_BRAKET_DEVICE_ARN"])
-    task = device.run(to_braket(c), shots=shots); jid = uuid.uuid4().hex[:8]
-    _jobs[jid] = dict(job=task, device=f"AWS Braket {getattr(device, 'name', '')}".strip(), t=time.time(), n=c["n"], kind="braket"); return dict(job_id=jid, backend="braket", real=True, device=_jobs[jid]["device"], status="queued")
+    task = device.run(to_braket(c), shots=shots); jid = uuid.uuid4().hex
+    _jobs[jid] = dict(job=task, device=f"AWS Braket {getattr(device, 'name', '')}".strip(), t=time.time(), n=c["n"], kind="braket", owner=owner); return dict(job_id=jid, backend="braket", real=True, device=_jobs[jid]["device"], status="queued")
 
 # ------------------------------------------------------------------ hardware vs simulation
 def compare_with_simulation(c, counts):

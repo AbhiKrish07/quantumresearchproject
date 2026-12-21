@@ -5,7 +5,9 @@ const vm=require('node:vm');
 const src=fs.readFileSync(require('node:path').join(__dirname,'../ui/app.js'),'utf8');
 function harness(){
  const timers=new Map(),requests=[],responses=[];let next=0,renders=0;
- const c=vm.createContext({console,Date,Math,encodeURIComponent,
+ const storage=new Map();
+ const localStorage={setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)||null,removeItem:k=>storage.delete(k)};
+ const c=vm.createContext({console,Date,Math,encodeURIComponent,localStorage,
   fetch:async(url,options)=>{requests.push({url,options});const value=responses.shift();if(value instanceof Error)throw value;return await value},
   setTimeout:(fn,delay)=>{timers.set(++next,{fn,delay});return next},clearTimeout:id=>timers.delete(id),
   $:()=>({textContent:''}),setBusy(){},renderThread(){renders++},renderPanel(){},saveConv(){},sideList(){},refreshMe(){},renderFiles(){},show(){},toast(){},
@@ -13,7 +15,7 @@ function harness(){
  vm.runInContext(`let turns=[],busy=false,lastReq=null,cur=null,view='work',cid='a',tab=null,es=null,convo=[],docs=[];`,c);
  vm.runInContext(src.match(/^async function api\(.*$/m)[0],c);
  vm.runInContext(src.slice(src.indexOf('const TITLES='),src.indexOf('function startChat(')),c);
- vm.runInContext(src.slice(src.indexOf('// A session owns'),src.indexOf('function retry()')),c);
+ vm.runInContext(src.slice(src.indexOf('// A session owns'),src.indexOf('async function retry(')),c);
  for(const name of ['newChat','openConv'])vm.runInContext(src.match(new RegExp('^(?:async )?function '+name+'\\(.*$','m'))[0],c);
  const run=code=>vm.runInContext(code,c);
  const reply=(body,status=200)=>responses.push({ok:status<400,status,json:async()=>body});

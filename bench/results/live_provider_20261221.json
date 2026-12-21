@@ -1,0 +1,57 @@
+{
+  "scope": "two synthetic requests per configured hosted provider; not end-to-end reliability",
+  "requests": [
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "task": "concept",
+      "success": true,
+      "cost_usd": null,
+      "http_status": 200,
+      "input_tokens": 89,
+      "output_tokens": 129,
+      "latency_seconds": 0.416,
+      "estimated_cost_usd": 4.537499999999999e-05
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "task": "structured",
+      "success": true,
+      "cost_usd": null,
+      "http_status": 200,
+      "input_tokens": 102,
+      "output_tokens": 102,
+      "valid_shape": true,
+      "latency_seconds": 0.524,
+      "estimated_cost_usd": 3.825e-05
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash",
+      "task": "concept",
+      "success": true,
+      "cost_usd": null,
+      "http_status": 200,
+      "input_tokens": 18,
+      "output_tokens": 63,
+      "latency_seconds": 4.642
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash",
+      "task": "structured",
+      "success": true,
+      "cost_usd": null,
+      "http_status": 200,
+      "input_tokens": 32,
+      "output_tokens": 68,
+      "valid_shape": true,
+      "latency_seconds": 0.859
+    }
+  ],
+  "configured_providers": 2,
+  "cost_note": "Null means unavailable. Supply dated provider prices for estimates.",
+  "estimate_basis": "Groq published supported-model list, retrieved 2026-12-21. Standard list rates; actual billing, caching and tier may differ. Gemini cost unavailable without verified applicable rates and thinking-token usage.",
+  "price_source": "https://console.groq.com/docs/models"
+}

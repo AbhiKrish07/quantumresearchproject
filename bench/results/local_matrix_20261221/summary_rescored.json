@@ -1,0 +1,120 @@
+{
+  "completion": {
+    "qwen2.5:7b": {
+      "completed": 86,
+      "expected": 153
+    },
+    "gemma3:4b": {
+      "completed": 30,
+      "expected": 153
+    },
+    "llama3.2:1b": {
+      "completed": 0,
+      "expected": 153
+    },
+    "qwen2.5:14b": {
+      "completed": 0,
+      "expected": 153
+    }
+  },
+  "metrics": [
+    {
+      "model": "gemma3:4b",
+      "task": "circuit",
+      "n": 18,
+      "counts": {
+        "wrong": 12,
+        "ok": 5,
+        "bad_json": 1
+      },
+      "pass_fraction": 0.278,
+      "wilson_95": [
+        0.125,
+        0.509
+      ],
+      "median_seconds": 32.99,
+      "length_limited": 1
+    },
+    {
+      "model": "gemma3:4b",
+      "task": "exp",
+      "n": 1,
+      "counts": {
+        "wrong": 1
+      },
+      "pass_fraction": 0.0,
+      "wilson_95": [
+        0,
+        0.793
+      ],
+      "median_seconds": 37.52,
+      "length_limited": 0
+    },
+    {
+      "model": "gemma3:4b",
+      "task": "spec",
+      "n": 11,
+      "counts": {
+        "wrong": 7,
+        "ok": 4
+      },
+      "pass_fraction": 0.364,
+      "wilson_95": [
+        0.152,
+        0.646
+      ],
+      "median_seconds": 37.71,
+      "length_limited": 0
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "circuit",
+      "n": 39,
+      "counts": {
+        "ok": 22,
+        "wrong": 15,
+        "bad_json": 2
+      },
+      "pass_fraction": 0.564,
+      "wilson_95": [
+        0.41,
+        0.707
+      ],
+      "median_seconds": 10.7,
+      "length_limited": 2
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "exp",
+      "n": 7,
+      "counts": {
+        "wrong": 1,
+        "ok": 6
+      },
+      "pass_fraction": 0.857,
+      "wilson_95": [
+        0.487,
+        0.974
+      ],
+      "median_seconds": 3.63,
+      "length_limited": 0
+    },
+    {
+      "model": "qwen2.5:7b",
+      "task": "spec",
+      "n": 40,
+      "counts": {
+        "ok": 33,
+        "wrong": 7
+      },
+      "pass_fraction": 0.825,
+      "wilson_95": [
+        0.68,
+        0.913
+      ],
+      "median_seconds": 17.5,
+      "length_limited": 0
+    }
+  ],
+  "caveat": "Structured task checker and planner schema checks only; these scores do not measure research truth or hardware performance."
+}

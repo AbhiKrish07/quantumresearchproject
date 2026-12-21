@@ -31,3 +31,8 @@ groups:
         for: 1h
         labels: { severity: info }
         annotations: { summary: "Only the offline engine is active (bundled model missing or disabled)" }
+      - alert: BetaJobQueuePressure
+        expr: qra_jobs_inflight >= 12
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: "Background job capacity is under pressure" }

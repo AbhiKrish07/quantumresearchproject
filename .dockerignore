@@ -9,3 +9,10 @@ models/*.part
 train/
 video/
 *.mp4
+
+.git/
+.env.*
+*.pem
+*.key
+*.sqlite3*
+*.db*

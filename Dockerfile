@@ -13,6 +13,8 @@ RUN QRA_MODEL_SIZE=$QRA_MODEL_SIZE python scripts/fetch_model.py || echo "model 
 COPY . .
 # Keys come from environment variables, never the image: GROQ_API_KEY, GEMINI_API_KEY, OPENALEX_API_KEY, IQM_API_KEY ...
 # runs/ holds the SQLite database and saved runs: mount a volume at /app/runs. One process only (SQLite).
-RUN mkdir -p /app/runs /app/.cache
+RUN groupadd --gid 10001 qra && useradd --uid 10001 --gid 10001 --no-create-home qra \
+ && mkdir -p /app/runs /app/.cache && chown -R qra:qra /app/runs /app/.cache
+USER qra
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "uvicorn server:app --no-access-log --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -40,6 +40,13 @@ def _ledger(path, libpath):
 def owner_key(owner): return hashlib.sha256(str(owner or "local").encode()).hexdigest()[:24]
 
 def run(path, lib="arxiv", name=None, rows=None, owner="local"):
+    import store
+    with store.owner_guard(owner):
+        store.require_live_owner(owner)
+        return _run(path, lib, name, rows, owner)
+
+
+def _run(path, lib="arxiv", name=None, rows=None, owner="local"):
     """lib: 'demo' | 'arxiv' | 'auto' (search for the paper's topic) | 'rows' (use the given retrieved papers)."""
     if lib in ("auto", "rows"):
         if lib == "auto":

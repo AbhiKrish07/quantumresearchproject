@@ -5,7 +5,7 @@ from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, Pla
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
-from agent import run, _json
+from agent import run, _json, MODES
 from circuit_agent import run_circuit_agent, to_qasm
 from llm import Router
 import sim, experiments, backends, communication
@@ -16,6 +16,9 @@ from reproduce import run_reproduce
 import optimizer, store, tasks, concepts, db, llm
 import jobs
 import citations, circuit_import, qkd_export, integrations, ops
+import planning
+import beta_security
+beta_security.validate_config()
 import mcp_server, qkd_theory, notes_export, noise_import
 
 import time, logging, collections, hmac, secrets, hashlib
@@ -30,40 +33,93 @@ def _warm_local_model():
     except Exception as e: logging.getLogger("qra").warning("bundled model warm-up failed: %s", e)
 app = FastAPI(); router = Router(); threading.Thread(target=_warm_local_model, daemon=True).start(); HERE = os.path.dirname(os.path.abspath(__file__)); DOCS = {}
 
+def _retention_loop():
+    while True:
+        try:
+            db.expire_research_plans()
+            for owner, days in db.retention_policies():
+                cutoff = time.time() - days * 86400
+                db.expire_conversations(owner, cutoff)
+                store.expire_owner(owner, cutoff)
+        except Exception:
+            log.warning("Retention sweep failed")
+        time.sleep(3600)
+
+
+if beta_security.enabled():
+    threading.Thread(target=_retention_loop, daemon=True, name="qra-retention").start()
+
 # ---- production guard rails -------------------------------------------------------------
 ACCESS_KEY = os.getenv("QRA_ACCESS_KEY", "")                 # optional: require X-Access-Key (or ?key=) on /api/*
 RATE = int(os.getenv("QRA_RATE_PER_MIN", "40")); HEAVY = int(os.getenv("QRA_HEAVY_PER_MIN", "10")); MAX_Q = 2000
 MAX_UPLOAD = int(os.getenv("QRA_MAX_UPLOAD_MB", "10")) * 1024 * 1024
-_hits = collections.defaultdict(collections.deque); _sem = threading.BoundedSemaphore(int(os.getenv("QRA_MAX_CONCURRENT_RUNS", "6")))
+_hits = collections.defaultdict(collections.deque); _hits_lock = threading.Lock(); _sem = threading.BoundedSemaphore(int(os.getenv("QRA_MAX_CONCURRENT_RUNS", "6")))
 HEAVY_PATHS = ("/api/transcribe", "/api/chat", "/api/task", "/api/reproduce", "/api/hardware/run", "/api/review", "/api/lab/run", "/api/jobs", "/api/simulate", "/api/experiment", "/api/communication/run")
 def _limited(ip, bucket, limit):
-    now = time.time(); d = _hits[(ip, bucket)]
-    while d and now - d[0] > 60: d.popleft()
-    if len(d) >= limit: return True
-    d.append(now); return False
+    now = time.time(); key = (ip, bucket)
+    with _hits_lock:
+        if key not in _hits and len(_hits) >= 10000:
+            for k in list(_hits):
+                if not _hits[k] or now - _hits[k][-1] > 60: del _hits[k]
+            if len(_hits) >= 10000: return True
+        d = _hits[key]
+        while d and now - d[0] > 60: d.popleft()
+        if len(d) >= limit: return True
+        d.append(now); return False
 @app.middleware("http")
 async def guard(request: Request, call_next):
     p = request.url.path; ip = request.client.host if request.client else "?"; t0 = time.time()
-    u = db.user_for(request.cookies.get("qr_session")); gid = request.cookies.get("qr_guest"); new_guest = None
-    if not gid: gid = new_guest = secrets.token_urlsafe(32)
+    lightweight = p.startswith("/static/") or p == "/api/health"
+    u = None if lightweight else db.user_for(request.cookies.get("qr_session"))
+    gid = request.cookies.get("qr_guest"); new_guest = None
+    if not gid:
+        if lightweight or beta_security.enabled(): gid = "anonymous"
+        else: gid = new_guest = secrets.token_urlsafe(32)
     request.state.user = u; request.state.owner = f"u:{u['id']}" if u else f"g:{gid}"
-    request.state.provider_consent_choice = db.provider_consent(request.state.owner)
+    request.state.provider_consent_choice = "unset" if lightweight or (beta_security.enabled() and not u) else db.provider_consent(request.state.owner)
     request.state.provider_consent = request.state.provider_consent_choice == "remote"
+    if beta_security.enabled():
+        if (p.startswith("/share/") or re.fullmatch(r"/api/library/[^/]+/share", p)) and os.getenv("QRA_BETA_PUBLIC_SHARING") != "1":
+            return JSONResponse({"error": "Public sharing is disabled during beta."}, 403)
+        if p == "/api/hardware/run" and os.getenv("QRA_BETA_LIVE_HARDWARE") != "1":
+            return JSONResponse({"error": "Live hardware is disabled during beta."}, 403)
+        if p.startswith("/api/") and p != "/api/health":
+            if request.method not in ("GET", "HEAD", "OPTIONS") and not beta_security.csrf_allowed(request):
+                return JSONResponse({"error": "Cross-site request rejected."}, 403)
+            public = p in ("/api/me", "/api/auth/logout", "/api/auth/login", "/api/auth/signup", "/api/auth/verify", "/api/auth/resend", "/api/auth/forgot", "/api/auth/reset")
+            if not public and not p.startswith("/api/ops/") and not (u and db.is_verified(u["id"])):
+                return JSONResponse({"error": "A verified account is required."}, 401)
+            if p in ("/api/chat", "/api/task", "/api/reproduce") and request.headers.get("sec-fetch-site") != "same-origin":
+                return JSONResponse({"error": "Same-origin workspace required."}, 403)
+        if (p == "/metrics" or p.startswith("/api/ops/")) and not beta_security.ops_allowed(request):
+            return JSONResponse({"error": "Unauthorized"}, 401)
+    if beta_security.enabled() and request.headers.get("transfer-encoding"):
+        return JSONResponse({"error": "Chunked request bodies are not accepted."}, 411)
+    if beta_security.enabled() and request.headers.get("content-length"):
+        try: size = int(request.headers["content-length"])
+        except ValueError: return JSONResponse({"error": "Invalid content length"}, 400)
+        if size > MAX_UPLOAD + 1024 * 1024: return JSONResponse({"error": "Request too large"}, 413)
     if p.startswith("/api/") and p != "/api/health":
-        if ACCESS_KEY and not hmac.compare_digest(request.headers.get("x-access-key", request.query_params.get("key", "")), ACCESS_KEY):
+        if ACCESS_KEY and not hmac.compare_digest(request.headers.get("x-access-key", "" if beta_security.enabled() else request.query_params.get("key", "")), ACCESS_KEY):
             return JSONResponse({"error": "access key required"}, 401)
         polling = request.method == "GET" and re.fullmatch(r"/api/jobs/[a-f0-9]+(?:/events)?", p)
         limited = _limited(ip, "job_poll" if polling else "all", 120 if polling else RATE)
-        if limited or (p in HEAVY_PATHS and _limited(ip, "heavy", HEAVY)): return JSONResponse({"error": "rate limit: slow down and retry in a minute"}, 429, headers={"Retry-After": "30"})
+        heavy = p in HEAVY_PATHS and not (p == "/api/jobs" and request.method == "GET")
+        owner_limited = beta_security.enabled() and heavy and _limited(request.state.owner, "owner_heavy", int(os.getenv("QRA_BETA_HEAVY_PER_USER_MIN", "12")))
+        if limited or owner_limited or (heavy and _limited(ip, "heavy", HEAVY)): return JSONResponse({"error": "rate limit: slow down and retry in a minute"}, 429, headers={"Retry-After": "30"})
         q = request.query_params.get("q") or request.query_params.get("target") or ""
         if len(q) > MAX_Q: return JSONResponse({"error": f"input too long (max {MAX_Q} characters)"}, 413)
     try: resp = await call_next(request)
     except Exception:
         ops.METRICS.observe(ops.route_label(p), 500, time.time() - t0); raise
     ops.METRICS.observe(ops.route_label(p), resp.status_code, time.time() - t0)
-    if new_guest: resp.set_cookie("qr_guest", new_guest, max_age=365 * 86400, httponly=True, samesite="lax")
+    if new_guest: resp.set_cookie("qr_guest", new_guest, max_age=365 * 86400, httponly=True, secure=beta_security.enabled(), samesite="lax")
     if p.startswith("/static/") or p in ("/", "/app", "/classic"): resp.headers["Cache-Control"] = "no-cache"      # always revalidate: edits show up without a hard refresh
     resp.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com data:; img-src 'self' data:"})
+    if beta_security.enabled():
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if p.startswith("/api/"): resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     if p.startswith("/api/"): log.info("%s %s %s %s %.2fs", ip, request.method, p, resp.status_code, time.time() - t0)
     return resp
 
@@ -71,23 +127,79 @@ LIMIT_USER = int(os.getenv("QRA_DAILY_TOKENS_USER", "400000")); LIMIT_GUEST = in
 def limit_for(request): return LIMIT_USER if request.state.user else LIMIT_GUEST
 def me_payload(request):
     o = request.state.owner; u = request.state.user; use = db.usage(o)
-    return dict(user=db.public(u) if u else None, owner_kind="user" if u else "guest", usage=use, limit=limit_for(request), provider_consent=request.state.provider_consent_choice)
+    return dict(public_beta=beta_security.enabled(), invite_required=beta_security.enabled() and bool(os.getenv("QRA_BETA_INVITE_CODE")), user=db.public(u) if u else None, owner_kind="user" if u else "guest", usage=use, limit=limit_for(request), provider_consent=request.state.provider_consent_choice)
 def _auth_ok(request, bucket):
     ip = request.client.host if request.client else "?"; return not _limited(ip, bucket, 10)
 class AuthReq(BaseModel):
-    email: str; password: str; name: str = ""
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=1024)
+    name: str = Field(default="", max_length=60)
+    invite: str = Field(default="", max_length=200)
 @app.post("/api/auth/signup")
 def auth_signup(r: AuthReq, request: Request):
     if not _auth_ok(request, "auth"): return JSONResponse({"error": "Too many attempts. Wait a minute."}, 429)
+    invite = os.getenv("QRA_BETA_INVITE_CODE", "")
+    if beta_security.enabled() and invite and not hmac.compare_digest(r.invite, invite):
+        return JSONResponse({"error": "A valid beta invitation is required."}, 403)
     try: uid = db.signup(r.email, r.name, r.password)
     except ValueError as e: return JSONResponse({"error": str(e)}, 400)
-    resp = JSONResponse({"ok": True}); resp.set_cookie("qr_session", db.new_session(uid), max_age=30 * 86400, httponly=True, samesite="lax"); return resp
+    if beta_security.enabled():
+        _send_auth_link(r.email, "verify")
+    resp = JSONResponse({"ok": True}); resp.set_cookie("qr_session", db.new_session(uid), max_age=30 * 86400, httponly=True, secure=beta_security.enabled(), samesite="lax"); return resp
 @app.post("/api/auth/login")
 def auth_login(r: AuthReq, request: Request):
     if not _auth_ok(request, "auth"): return JSONResponse({"error": "Too many attempts. Wait a minute."}, 429)
     try: uid = db.login(r.email, r.password)
     except ValueError as e: return JSONResponse({"error": str(e)}, 401)
-    resp = JSONResponse({"ok": True}); resp.set_cookie("qr_session", db.new_session(uid), max_age=30 * 86400, httponly=True, samesite="lax"); return resp
+    resp = JSONResponse({"ok": True}); resp.set_cookie("qr_session", db.new_session(uid), max_age=30 * 86400, httponly=True, secure=beta_security.enabled(), samesite="lax"); return resp
+def _send_auth_link(email, purpose):
+    token = db.issue_token(email, purpose, 3600 if purpose == "reset" else 86400)
+    if not token: return
+    link = beta_security.origin() + "/welcome#" + __import__("urllib.parse", fromlist=["urlencode"]).urlencode({purpose: token})
+    def send():
+        try: integrations.send_email(email, "Qubit Research " + ("password reset" if purpose == "reset" else "email verification"), "Open this link to continue:\n" + link)
+        except Exception: log.warning("Authentication email delivery failed")
+    threading.Thread(target=send, daemon=True).start()
+
+
+class EmailReq(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class TokenReq(BaseModel):
+    token: str = Field(max_length=200)
+    password: Optional[str] = Field(default=None, max_length=1024)
+
+
+@app.post("/api/auth/verify")
+def auth_verify(r: TokenReq):
+    try: db.consume_token(r.token, "verify")
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    return {"ok": True}
+
+
+@app.post("/api/auth/resend")
+def auth_resend(r: EmailReq, request: Request):
+    if not _auth_ok(request, "auth_mail"): return JSONResponse({"error": "Try again later."}, 429)
+    if beta_security.enabled(): _send_auth_link(r.email, "verify")
+    return {"ok": True}
+
+
+@app.post("/api/auth/forgot")
+def auth_forgot(r: EmailReq, request: Request):
+    if not _auth_ok(request, "auth_mail"): return JSONResponse({"error": "Try again later."}, 429)
+    if beta_security.enabled(): _send_auth_link(r.email, "reset")
+    return {"ok": True}
+
+
+@app.post("/api/auth/reset")
+def auth_reset(r: TokenReq, request: Request):
+    if not _auth_ok(request, "auth_reset"): return JSONResponse({"error": "Try again later."}, 429)
+    try: db.consume_token(r.token, "reset", r.password)
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    return {"ok": True}
+
+
 @app.post("/api/auth/logout")
 def auth_logout(request: Request):
     db.end_session(request.cookies.get("qr_session")); resp = JSONResponse({"ok": True}); resp.delete_cookie("qr_session"); return resp
@@ -107,14 +219,75 @@ def me_update(r: MeReq, request: Request):
     if not u: return JSONResponse({"error": "Sign in to change your profile."}, 401)
     try: db.update_user(u["id"], r.name, r.settings, r.password, r.old_password)
     except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    if r.password:
+        token = db.new_session(u["id"])
+        request.state.user = db.user_for(token)
+        resp = JSONResponse(me_payload(request))
+        resp.set_cookie("qr_session", token, max_age=30 * 86400, httponly=True, secure=beta_security.enabled(), samesite="lax")
+        return resp
     request.state.user = db.user_for(request.cookies.get("qr_session")); return me_payload(request)
+class DeleteAccountReq(BaseModel):
+    password: str = Field(max_length=1024)
+
+
+@app.get("/api/account/export")
+def account_export(request: Request):
+    u = request.state.user
+    if not u: return JSONResponse({"error": "Sign in required."}, 401)
+    owner = request.state.owner
+    import review, base64
+    folder = os.path.join(review.OUT, review.owner_key(owner))
+    files = {}
+    if os.path.isdir(folder):
+        for root, _, names in os.walk(folder):
+            for name in names:
+                path = os.path.join(root, name)
+                if os.path.isfile(path) and not os.path.islink(path):
+                    with open(path, "rb") as f: files[os.path.relpath(path, folder)] = base64.b64encode(f.read()).decode()
+    return JSONResponse(dict(account=db.public(u), **db.export_user(u["id"]), review_files_base64=files,
+                             runs=[store.get(r["id"], owner) for r in store.listing(10**9, owner)],
+                             jobs=jobs.manager.owner_records(owner)),
+                        headers={"Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="qubit-research-export.json"'})
+
+
+@app.delete("/api/account")
+def account_delete(r: DeleteAccountReq, request: Request):
+    u = request.state.user
+    if not u: return JSONResponse({"error": "Sign in required."}, 401)
+    if not db.check_password(u["id"], r.password): return JSONResponse({"error": "Current password is wrong."}, 400)
+    owner = request.state.owner
+    with store.owner_guard(owner):
+        if jobs.manager.owner_active(owner):
+            return JSONResponse({"error": "Cancel or finish active jobs before deleting your account."}, 409)
+        try: jobs.manager.delete_owner(owner)
+        except jobs.JobQueueFull as e: return JSONResponse({"error": str(e)}, 409)
+        store.delete_owner(owner)
+        import review, shutil
+        review_dir = os.path.join(review.OUT, review.owner_key(owner))
+        if os.path.isdir(review_dir): shutil.rmtree(review_dir)
+        for key in [k for k, v in DOCS.items() if v["owner"] == owner]: DOCS.pop(key, None)
+        prefix = hashlib.sha256(owner.encode()).hexdigest() + "-"
+        for directory in (REPLAY, llm.Router.CACHE):
+            for path in glob.glob(os.path.join(directory, prefix + "*")):
+                try: os.remove(path)
+                except FileNotFoundError: pass
+        db.delete_user(u["id"], r.password)
+    resp = JSONResponse({"ok": True, "backup_retention": "Existing backups expire on the configured retention schedule."})
+    resp.delete_cookie("qr_session", secure=beta_security.enabled(), httponly=True, samesite="lax")
+    return resp
+
+
 class ConvReq(BaseModel):
     title: str = "Untitled"; data: dict = {}
 @app.get("/api/conversations")
-def conv_list(request: Request): return db.list_convs(request.state.owner)
+def conv_list(request: Request, q: str = Query(default="", max_length=100)): return db.list_convs(request.state.owner, query=q)
 @app.put("/api/conversations/{cid}")
 def conv_put(cid: str, r: ConvReq, request: Request):
-    db.save_conv(request.state.owner, re.sub(r"\W", "", cid)[:40], r.title, r.data); return dict(ok=True)
+    with store.owner_guard(request.state.owner):
+        try: store.require_live_owner(request.state.owner)
+        except ValueError: return JSONResponse({"error": "Account no longer available."}, 401)
+        db.save_conv(request.state.owner, re.sub(r"\W", "", cid)[:40], r.title, r.data)
+    return dict(ok=True)
 @app.get("/api/conversations/{cid}")
 def conv_get(cid: str, request: Request): return db.get_conv(request.state.owner, re.sub(r"\W", "", cid)[:40]) or JSONResponse({"error": "not found"}, 404)
 class RenameReq(BaseModel):
@@ -125,8 +298,11 @@ def conv_rename(cid: str, r: RenameReq, request: Request): db.rename_conv(reques
 def conv_del(cid: str, request: Request): db.del_conv(request.state.owner, re.sub(r"\W", "", cid)[:40]); return dict(ok=True)
 
 import hashlib
-REPLAY = os.path.join(HERE, ".cache", "replay"); os.makedirs(REPLAY, exist_ok=True); REPLAY_TTL = int(os.getenv("QRA_REPLAY_DAYS", "7")) * 86400
-def replay_key(kind, mode, q): return hashlib.sha1(f"{kind}|{mode or ''}|{re.sub(chr(92)+'s+', ' ', q.lower().strip())}".encode()).hexdigest()[:20]
+REPLAY = os.path.join(HERE, ".cache", "replay"); os.makedirs(REPLAY, exist_ok=True); REPLAY_TTL = int(os.getenv("QRA_REPLAY_DAYS", "0" if beta_security.enabled() else "7")) * 86400
+def replay_key(kind, mode, q, owner=None, allow_remote=False):
+    # Never replay another owner's answer or a hosted answer after consent is revoked.
+    key = ["v2", owner, bool(allow_remote), kind, mode or "", re.sub(r"\s+", " ", q.lower().strip())]
+    return hashlib.sha256(str(owner).encode()).hexdigest() + "-" + hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()
 def replay_load(k):
     p = os.path.join(REPLAY, k + ".json")
     if not os.path.exists(p) or time.time() - os.path.getmtime(p) > REPLAY_TTL: return None
@@ -136,6 +312,7 @@ def replay_load(k):
         fin["cached"] = True; fin["cached_at"] = int(os.path.getmtime(p)); return ev
     except Exception: return None
 def replay_save(k, ev):
+    if REPLAY_TTL <= 0: return
     try:
         os.makedirs(REPLAY, exist_ok=True)
         target = os.path.join(REPLAY, k + ".json")
@@ -145,6 +322,7 @@ def replay_save(k, ev):
     except Exception: pass
 @app.get("/api/health")
 def health():
+    if beta_security.enabled(): return {"ok": True}
     ready = router.status() if hasattr(router, "status") else {}
     available = any(row.get("ok") and not row.get("model", "").startswith(("mock:", "offline:")) for rows in ready.values() for row in rows)
     cap = router.capability() if hasattr(router, "capability") else {}
@@ -168,6 +346,7 @@ def _persist(e, label, owner="local"):
 def _run_background_circuit(prompt, owner, push, is_cancelled=lambda: False, allow_remote=False):
     """Run the same complete, saved circuit workflow used by the streaming path."""
     token = llm.OWNER.set(owner); consent_token = llm.REMOTE_CONSENT.set(bool(allow_remote))
+    deadline_token = llm.DEADLINE.set(time.monotonic() + float(os.getenv("QRA_JOB_DEADLINE_SECONDS", "180")))
     final = {}
     def emit(**event):
         if is_cancelled(): raise jobs.JobCancelled("job cancelled")
@@ -194,30 +373,55 @@ def _run_background_circuit(prompt, owner, push, is_cancelled=lambda: False, all
             push(final)
         return final
     finally:
-        llm.OWNER.reset(token); llm.REMOTE_CONSENT.reset(consent_token)
+        llm.OWNER.reset(token); llm.REMOTE_CONSENT.reset(consent_token); llm.DEADLINE.reset(deadline_token)
 
 def sse(gen, label=None, owner="local"):
     def g():
-        for e in gen:
-            _persist(e, label, owner); yield f"data: {json.dumps(clean(e), default=str)}\n\n"
+        try:
+            for e in gen:
+                _persist(e, label, owner)
+                yield f"data: {json.dumps(clean(e), default=str)}\n\n"
+        except Exception as exc:
+            log.error("Event stream failed (%s)", type(exc).__name__)
+            yield 'data: {"agent":"orchestrator","step":"error","error":"The run failed on the server. Please retry."}\n\n'
         yield "event: done\ndata: {}\n\n"
     return StreamingResponse(g(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 def stream_fn(fn, *a, owner=None, allow_remote=False):
-    if not _sem.acquire(blocking=False): yield dict(agent="orchestrator", step="error", error="server busy: too many runs in progress, retry shortly", t=0); return
-    try: yield from _stream_fn(fn, *a, owner=owner, allow_remote=allow_remote)
-    finally: _sem.release()
+    if not _sem.acquire(blocking=False):
+        yield dict(agent="orchestrator", step="error", error="server busy: too many runs in progress, retry shortly", t=0)
+        return
+    yield from _stream_fn(fn, *a, owner=owner, allow_remote=allow_remote, release_slot=True)
 
-def _stream_fn(fn, *a, owner=None, allow_remote=False):
-    q = queue.Queue(); t = {"t": __import__("time").time()}
-    def emit(**e): e["t"] = round(__import__("time").time() - t["t"], 1); q.put(e)
+
+def _stream_fn(fn, *a, owner=None, allow_remote=False, release_slot=False):
+    q = queue.Queue(); started = time.monotonic()
+    budget = float(os.getenv("QRA_RESEARCH_DEADLINE_SECONDS", "180"))
+    def emit(**e):
+        e["t"] = round(time.monotonic() - started, 1); q.put(e)
     def work():
         llm.OWNER.set(owner); llm.REMOTE_CONSENT.set(bool(allow_remote))
+        llm.DEADLINE.set(started + budget)
         try: fn(*a, emit)
         except Exception as e: emit(agent="orchestrator", step="error", error=f"{type(e).__name__}: {e}")
-        q.put(None)
-    threading.Thread(target=work, daemon=True).start()
-    while (e := q.get()) is not None: yield e
+        finally:
+            if release_slot: _sem.release()
+            q.put(None)
+    try: threading.Thread(target=work, daemon=True).start()
+    except Exception:
+        if release_slot: _sem.release()
+        raise
+    while True:
+        remaining = budget - (time.monotonic() - started)
+        if remaining <= 0:
+            yield dict(agent="orchestrator", step="error", error="Research deadline exceeded. Retry with Fast mode.", t=round(time.monotonic()-started, 1))
+            return
+        try: e = q.get(timeout=min(10, remaining))
+        except queue.Empty:
+            yield dict(agent="orchestrator", step="heartbeat", t=round(time.monotonic()-started, 1))
+            continue
+        if e is None: break
+        yield e
 
 CIRCUIT_WORDS = re.compile(r"\b(circuit|gate|qubit|ghz|bell state|grover|qft|fourier transform|simulate|create a|build a|generate a|swap|cnot|hadamard|entangle)", re.I)
 RESEARCH_WORDS = re.compile(r"\b(papers?|literature|survey|cite|citations?|sources?|research|derive|derivation|prove|proof|compare|versus|review|state of the art|reproduce|simulation|experiment|demonstrate)\b", re.I)
@@ -281,9 +485,7 @@ def converse(q, hist, mode, *rest):
     if buf: emit(agent="tutor", step="token", text=buf)
     sug = []
     if system is not CHAT_SYS and system is not None and system is SMALL_SYS: sug = ["Explain why barren plateaus happen", "Build a 3-qubit GHZ circuit and simulate it", "How does Grover search work?"]
-    elif ans and len(ans) > 60:
-        from agent import takeaway
-        _, sug = takeaway(router, q, ans)
+    # Chat completion should not wait on a second model call for suggestions.
     cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", ans)})
     srcs = [dict(n=w["n"], title=w["title"], url=w["url"], authors=[], year=None) for w in web if w["n"] in cited]
     emit(agent="orchestrator", step="final", answer=ans, suggestions=sug, verified=None, conversational=True, web=bool(web), sources=srcs, experiments=[])
@@ -323,6 +525,8 @@ async def transcribe(request: Request, audio: UploadFile = File(...)):
     raw = await audio.read(8 * 1024 * 1024 + 1)
     if len(raw) > 8 * 1024 * 1024: return JSONResponse({"error": "recording too long (max about 8 MB)"}, 413)
     if len(raw) < 800: return JSONResponse({"error": "recording was empty"}, 400)
+    if beta_security.enabled() and not db.reserve_remote(request.state.owner, max(1000, len(raw) // 100)):
+        return JSONResponse({"error": "Hosted processing budget exhausted."}, 429)
     import httpx
     try:
         r = httpx.post("https://api.groq.com/openai/v1/audio/transcriptions", headers={"Authorization": "Bearer " + key}, timeout=40,
@@ -381,7 +585,12 @@ async def upload(request: Request, file: UploadFile = File(...)):
     if not name.lower().endswith((".pdf", ".txt", ".md", ".tex")): return JSONResponse({"error": "unsupported file type"}, 415)
     if name.lower().endswith(".pdf"):
         from pypdf import PdfReader
-        text = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(raw)).pages)
+        try:
+            reader = PdfReader(io.BytesIO(raw))
+            if len(reader.pages) > 100: return JSONResponse({"error": "PDF exceeds 100 pages."}, 413)
+            text = "\n".join((p.extract_text() or "") for p in reader.pages)
+        except Exception:
+            return JSONResponse({"error": "Could not read PDF."}, 400)
     else: text = raw.decode("utf-8", "ignore")
     if not text.strip(): return JSONResponse({"error": "no text could be extracted"}, 400)
     owner = request.state.owner
@@ -412,22 +621,67 @@ def review_chat(docs, owner="local"):
     L += ["", "Every verdict comes from fixed rules and quotes the source, so you can verify it by hand. Open the full review or the revised paper below."]
     yield dict(agent="orchestrator", step="final", answer="\n".join(L), conversational=True, verified=None, sources=[], experiments=[], review=dict(id=r["report_id"], counts=c), t=2,
                suggestions=["Show the revised paper", "Which claims need a source?", "Review against the demo library"])
+def _research_work(question, mode, docs, owner, allow_remote, approved_plan, emit):
+    """Run retrieval and self-review under the same concurrency and deadline controls."""
+    for e in run(question, router, mode, docs=docs, owner=owner, allow_remote=allow_remote, approved_plan=approved_plan):
+        if e.get("step") == "final" and e.get("lib_rows") and e.get("answer") and not e.get("no_sources"):
+            try:
+                emit(agent="reviewer", step="self_check", title="Checking the answer against retrieved papers")
+                rows, nfull = tools.enrich_rows_fulltext(e["lib_rows"], e["answer"])
+                e["self_review"] = review.self_review(e["answer"], rows, owner=owner)
+                if e["self_review"]: e["self_review"]["basis"] = dict(fulltext=nfull, total=len(rows))
+            except Exception as ex: e["self_review_error"] = str(ex)[:120]
+        emit(**e)
+
+
+class ResearchPlanReq(BaseModel):
+    question: str = Field(min_length=1, max_length=MAX_Q)
+    mode: Literal["fast", "shallow", "deep"] = "fast"
+    sub_questions: List[str] = Field(min_items=1, max_items=4)
+    math_concepts: List[str] = Field(default_factory=list, max_items=3)
+    experiment: Optional[dict] = None
+    seminal: List[str] = Field(default_factory=list, max_items=2)
+
+
+@app.post("/api/research/plans")
+def save_research_plan(r: ResearchPlanReq, request: Request):
+    question = r.question.strip()
+    if not question: return JSONResponse({"error": "A question is required."}, 400)
+    raw = dict(sub_questions=r.sub_questions, math_concepts=r.math_concepts, experiment=r.experiment, seminal=r.seminal)
+    plan = planning.validate_plan(raw, question, MODES[r.mode])
+    if plan["warnings"] or len(plan["sub_questions"]) != len(r.sub_questions) or len(plan["math_concepts"]) != len(r.math_concepts) or len(r.sub_questions) > MODES[r.mode]["subq"] or len(r.math_concepts) > MODES[r.mode]["concepts"]:
+        return JSONResponse({"error": "Check the plan limits and experiment parameters."}, 400)
+    plan.pop("warnings", None)
+    try: pid = db.save_research_plan(request.state.owner, dict(question=question, mode=r.mode, plan=plan))
+    except ValueError as exc: return JSONResponse({"error": str(exc)}, 403)
+    return dict(plan_id=pid, expires_in_seconds=86400)
+
+
 @app.get("/api/chat")
-def chat(request: Request, q: str, mode: Optional[str] = None, docs: str = "", force: Optional[str] = None, h: str = "[]", agent: int = 0):
+def chat(request: Request, q: str, mode: Optional[str] = None, docs: str = "", force: Optional[str] = None, h: str = "[]", agent: int = 0, plan_id: str = ""):
     owner = request.state.owner; llm.OWNER.set(owner); llm.REMOTE_CONSENT.set(request.state.provider_consent); over = db.usage(owner)["today"]["tokens"] >= limit_for(request)
+    approved_plan = None
+    if plan_id:
+        saved = db.get_research_plan(plan_id, owner)
+        if not saved or saved["question"] != q:
+            return JSONResponse({"error": "Research plan expired or unavailable."}, 404)
+        approved_plan, mode, force = saved["plan"], saved["mode"], "research"
     try: hist = [x for x in json.loads(h)[-4:] if isinstance(x, dict) and "u" in x and "a" in x]
     except Exception: hist = []
     REVIEW_ASK = re.compile(r"\b(review|fact.?check|verify|audit)\b|\bclaims?\b|\bcheck (my|this|the) (paper|draft)", re.I)
     if force == "agent": force = ""; agent = True
-    kind = force or ("review" if (docs and REVIEW_ASK.search(q)) else intent(q, hist))
-    if agent and kind == "chat" and not force and BUILD.search(q) and not re.search(r"\b(papers?|literature|survey|cite)\b", q, re.I): kind = "circuit"
-    if agent and kind == "chat" and not force: kind = "research"   # Agent mode: concept questions get a sourced research run
-    def live():
+    def resolve_route(emit):
+        kind = force or ("review" if (docs and REVIEW_ASK.search(q)) else intent(q, hist))
+        if agent and kind == "chat" and not force and BUILD.search(q) and not re.search(r"\b(papers?|literature|survey|cite)\b", q, re.I): kind = "circuit"
+        if agent and kind == "chat" and not force: kind = "research"
+        qq = q if kind == "chat" or approved_plan is not None else standalone(q, hist)
+        emit(agent="router", step="route_result", kind=kind, question=qq)
+
+    def live(kind, qq):
         yield dict(agent="router", step="intent", intent=kind, t=0)
         if over: yield dict(agent="orchestrator", step="error", error="You have used today's token allowance. It resets tomorrow; sign in for a larger allowance.", t=0); return
         if kind not in ("smalltalk",): db.add_usage(owner, 0, 0, 0, 1)
         if kind == "offtopic": yield dict(agent="orchestrator", step="final", answer=OFFTOPIC, verified=None, conversational=True, offtopic=True, sources=[], experiments=[], t=0); return
-        qq = q if kind == "chat" else standalone(q, hist)
         if qq != q: yield dict(agent="context", step="rewrite", standalone=qq, t=0)
         if kind == "task": yield from stream_fn(tasks.run_task, qq, router, owner, owner=owner, allow_remote=request.state.provider_consent)
         elif kind == "smalltalk": yield from stream_fn(converse, q, hist, mode, SMALL_SYS, owner=owner, allow_remote=request.state.provider_consent)
@@ -450,17 +704,22 @@ def chat(request: Request, q: str, mode: Optional[str] = None, docs: str = "", f
                     except Exception as ex: fin["lab_error"] = str(ex)[:160]
                 yield fin
         else:
-            for e in run(qq, router, mode, docs=owned_docs(docs, owner), owner=owner, allow_remote=request.state.provider_consent):
-                if e.get("step") == "final" and e.get("lib_rows") and e.get("answer") and not e.get("no_sources"):
-                    try:
-                        yield dict(agent="reviewer", step="self_check", title="Checking my own answer against the papers I retrieved", t=e.get("t", 0))
-                        rows, nfull = tools.enrich_rows_fulltext(e["lib_rows"], e["answer"])
-                        e["self_review"] = review.self_review(e["answer"], rows, owner=owner)
-                        if e["self_review"]: e["self_review"]["basis"] = dict(fulltext=nfull, total=len(rows))
-                    except Exception as ex: e["self_review_error"] = str(ex)[:120]
-                yield e
-    ck = replay_key(kind, mode, q) if (h in ("", "[]") and not docs and kind in ("research", "circuit", "task")) else None
+            yield from stream_fn(_research_work, qq, mode, owned_docs(docs, owner), owner,
+                                 request.state.provider_consent, approved_plan, owner=owner,
+                                 allow_remote=request.state.provider_consent)
+
     def gen():
+        # Model-based routing must not delay opening the event stream.
+        yield dict(agent="router", step="activity", message="Understanding your request", t=0)
+        route = None
+        for e in stream_fn(resolve_route, owner=owner, allow_remote=request.state.provider_consent):
+            if e.get("step") == "route_result": route = e
+            else:
+                yield e
+                if e.get("step") == "error": return
+        if not route: return
+        kind, qq = route["kind"], route["question"]
+        ck = replay_key(kind, mode, q, owner, request.state.provider_consent) if (not plan_id and h in ("", "[]") and not docs and kind in ("research", "circuit", "task")) else None
         if ck and not over:
             rec = replay_load(ck)
             if rec:
@@ -468,7 +727,7 @@ def chat(request: Request, q: str, mode: Optional[str] = None, docs: str = "", f
                     yield e; time.sleep(0.004 if e.get("step") == "token" else 0.12)
                 return
         buf, ok = [], False
-        for e in live():
+        for e in live(kind, qq):
             buf.append(e); ok = ok or e.get("step") == "final"; yield e
             if e.get("step") == "error": ok = False; break
         if ck and ok: replay_save(ck, buf)
@@ -478,20 +737,87 @@ def chat(request: Request, q: str, mode: Optional[str] = None, docs: str = "", f
 class JobReq(BaseModel):
     kind: str = "circuit"
     prompt: str = Field(min_length=1, max_length=MAX_Q)
+    mode: Optional[Literal["fast", "shallow", "deep"]] = None
+    docs: str = Field(default="", max_length=400)
+    plan_id: str = Field(default="", max_length=100)
+
+
+def _background_research(prompt, owner, options, push, is_cancelled, allow_remote):
+    token = llm.OWNER.set(owner); consent = llm.REMOTE_CONSENT.set(bool(allow_remote))
+    deadline = llm.DEADLINE.set(time.monotonic() + float(os.getenv("QRA_JOB_DEADLINE_SECONDS", "180")))
+    final = {}
+    buffered = []
+    buffered_at = time.monotonic()
+    def flush():
+        nonlocal buffered_at
+        if buffered:
+            push(dict(agent="writer", step="token", text="".join(buffered)))
+            buffered.clear()
+        buffered_at = time.monotonic()
+    def emit(**event):
+        nonlocal final
+        if is_cancelled(): raise jobs.JobCancelled("job cancelled")
+        if event.get("step") == "token" and not event.get("replace"):
+            buffered.append(event.get("text", ""))
+            if sum(map(len, buffered)) >= 400 or time.monotonic() - buffered_at >= 1: flush()
+            return
+        flush()
+        if event.get("step") == "final":
+            _persist(event, prompt, owner); final = event
+        push(event)
+    try:
+        _research_work(prompt, options.get("mode"), options.get("docs", []), owner,
+                       allow_remote, options.get("approved_plan"), emit)
+        if not final: raise RuntimeError("Research ended without a final report.")
+        return final
+    finally:
+        llm.DEADLINE.reset(deadline); llm.REMOTE_CONSENT.reset(consent); llm.OWNER.reset(token)
+
+
+def _create_research_job(prompt, owner, options, allow_remote):
+    def runner(push, is_cancelled):
+        return _background_research(prompt, owner, options, push, is_cancelled, allow_remote)
+    try:
+        with store.owner_guard(owner):
+            store.require_live_owner(owner)
+            return jobs.manager.create("research", prompt, owner, runner, options=options)
+    except ValueError: return JSONResponse({"error": "Account no longer available."}, 401)
+    except jobs.JobQueueFull as exc: return JSONResponse({"error": str(exc)}, 429, headers={"Retry-After": "10"})
+
 
 @app.post("/api/jobs")
 def create_job(r: JobReq, request: Request):
-    if r.kind != "circuit":
-        return JSONResponse({"error": "background jobs currently support kind=circuit"}, 400)
+    if r.kind not in ("circuit", "research"):
+        return JSONResponse({"error": "Supported job kinds are circuit and research."}, 400)
     prompt = r.prompt.strip()
     if not prompt: return JSONResponse({"error": "prompt is required"}, 400)
     owner = request.state.owner
     if db.usage(owner)["today"]["tokens"] >= limit_for(request):
         return JSONResponse({"error": "Daily token limit reached. Try again tomorrow."}, 429)
+    if r.kind == "research":
+        approved = None
+        if r.plan_id:
+            saved = db.get_research_plan(r.plan_id, owner)
+            if not saved or saved["question"] != prompt:
+                return JSONResponse({"error": "Research plan expired or unavailable."}, 404)
+            approved, mode = saved["plan"], saved["mode"]
+        else: mode = r.mode
+        docs = owned_docs(r.docs, owner)
+        options = dict(mode=mode, approved_plan=approved, docs=docs)
+        return _create_research_job(prompt, owner, options, request.state.provider_consent)
     def runner(push, is_cancelled):
-            return _run_background_circuit(prompt, owner, push, is_cancelled, request.state.provider_consent)
-    try: return jobs.manager.create("circuit", prompt, owner, runner)
+        return _run_background_circuit(prompt, owner, push, is_cancelled, request.state.provider_consent)
+    try:
+        with store.owner_guard(owner):
+            store.require_live_owner(owner)
+            return jobs.manager.create("circuit", prompt, owner, runner)
+    except ValueError: return JSONResponse({"error": "Account no longer available."}, 401)
     except jobs.JobQueueFull as exc: return JSONResponse({"error": str(exc)}, 429, headers={"Retry-After": "10"})
+
+
+@app.get("/api/jobs")
+def recent_jobs(request: Request):
+    return jobs.manager.recent(request.state.owner)
 
 @app.get("/api/jobs/{jid}")
 def get_job(jid: str, request: Request):
@@ -513,6 +839,11 @@ def retry_job(jid: str, request: Request):
     old = jobs.manager.get(re.sub(r"[^a-f0-9]", "", jid), request.state.owner)
     if not old: return JSONResponse({"error": "job not found"}, 404)
     if old["status"] not in ("failed", "cancelled"): return JSONResponse({"error": "only failed or cancelled jobs can be retried"}, 409)
+    if old["kind"] == "research":
+        owner = request.state.owner
+        if db.usage(owner)["today"]["tokens"] >= limit_for(request):
+            return JSONResponse({"error": "Daily token limit reached."}, 429)
+        return _create_research_job(old["prompt"], owner, old.get("options") or {}, request.state.provider_consent)
     return create_job(JobReq(kind=old["kind"], prompt=old["prompt"]), request)
 
 def _baseline(c):
@@ -689,11 +1020,11 @@ def communication_reproduce(r: CommunicationReq):
 def reproduce(request: Request, target: str): return sse(stream_fn(run_reproduce, target, router, owner=request.state.owner, allow_remote=request.state.provider_consent), "Reproduce: " + target, request.state.owner)
 
 class HwReq(BaseModel):
-    circuit: dict; backend: str = "emulated"; shots: int = 1024; confirm: bool = False; noise_profile: Optional[dict] = None
+    circuit: dict; backend: str = "emulated"; shots: int = Field(default=1024, ge=1, le=20000); confirm: bool = False; noise_profile: Optional[dict] = None
 @app.get("/api/hardware")
 def hw_list(): return backends.available()
 @app.post("/api/hardware/run")
-def hw_run(r: HwReq):
+def hw_run(r: HwReq, request: Request):
     errs = sim.validate(r.circuit)
     if errs: return JSONResponse({"errors": errs}, 400)
     if r.backend == "local": return backends.run_local(r.circuit, r.shots)
@@ -703,14 +1034,14 @@ def hw_run(r: HwReq):
     if r.backend == "iqm":
         if not r.confirm: return JSONResponse({"error": "Real hardware submits your circuit to IQM Garnet through IQM Resonance under your account and uses your credits. Resend with confirm=true."}, 400)
         if not next(b for b in backends.available() if b["id"] == "iqm")["ok"]: return JSONResponse({"error": "IQM backend not configured (IQM_API_KEY and qiskit-iqm)."}, 400)
-        try: return backends.submit_iqm(r.circuit, r.shots)
-        except Exception as e: return JSONResponse({"error": f"{type(e).__name__}: {e}"}, 500)
+        try: return backends.submit_iqm(r.circuit, r.shots, owner=request.state.owner)
+        except Exception as e: return JSONResponse({"error": f"{type(e).__name__}: hardware submission failed"}, 502)
     if r.backend in ("ibm", "braket"):
         name = "IBM Quantum" if r.backend == "ibm" else "AWS Braket"
         if not r.confirm: return JSONResponse({"error": f"Real hardware submits your circuit to {name} under your account and may incur charges. Resend with confirm=true."}, 400)
         if not next(b for b in backends.available() if b["id"] == r.backend)["ok"]: return JSONResponse({"error": f"{name} backend is not configured."}, 400)
-        try: return (backends.submit_ibm if r.backend == "ibm" else backends.submit_braket)(r.circuit, r.shots)
-        except Exception as e: return JSONResponse({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 500)
+        try: return (backends.submit_ibm if r.backend == "ibm" else backends.submit_braket)(r.circuit, r.shots, owner=request.state.owner)
+        except Exception as e: return JSONResponse({"error": f"{type(e).__name__}: hardware submission failed"}, 502)
     return JSONResponse({"error": "unknown backend"}, 400)
 class CompareReq(BaseModel):
     circuit: dict; counts: dict
@@ -721,7 +1052,9 @@ def hw_compare(r: CompareReq):
     try: return backends.compare_with_simulation(r.circuit, r.counts)
     except Exception as e: return JSONResponse({"error": str(e)[:200]}, 400)
 @app.get("/api/hardware/job/{jid}")
-def hw_job(jid: str): return backends.job_status(jid)
+def hw_job(jid: str, request: Request):
+    result = backends.job_status(jid, owner=request.state.owner)
+    return result if "error" not in result else JSONResponse({"error": "job not found"}, 404)
 
 @app.get("/api/task")
 def task(request: Request, q: str): return sse(stream_fn(tasks.run_task, q, router, request.state.owner, owner=request.state.owner, allow_remote=request.state.provider_consent), "Task: " + q, request.state.owner)
@@ -753,7 +1086,7 @@ def lib_get(rid: str, request: Request): return store.get(rid, request.state.own
 @app.post("/api/library/{rid}/share")
 def lib_share(rid: str, request: Request):
     t = store.share(re.sub(r"[^\w\-]", "", rid), request.state.owner)
-    return {"token": t, "url": str(request.base_url).rstrip("/") + "/share/" + t} if t else JSONResponse({"error": "not found"}, 404)
+    return {"token": t, "url": (beta_security.origin() if beta_security.enabled() else str(request.base_url).rstrip("/")) + "/share/" + t} if t else JSONResponse({"error": "not found"}, 404)
 @app.delete("/api/library/{rid}/share")
 def lib_unshare(rid: str, request: Request):
     if not store.unshare(re.sub(r"[^\w\-]", "", rid), request.state.owner): return JSONResponse({"error": "not found"}, 404)
@@ -816,11 +1149,64 @@ def workspace(request: Request):
 
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "ui")), name="static")
 @app.get("/classic")
-def classic(): return FileResponse(os.path.join(HERE, "ui", "classic.html"))
+def classic():
+    if beta_security.enabled():
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse("/app", status_code=303)
+    return FileResponse(os.path.join(HERE, "ui", "classic.html"))
+@app.get("/status")
+def status_page():
+    return FileResponse(os.path.join(HERE, "ui", "status.html"))
+
+
+@app.get("/privacy")
+def privacy():
+    return FileResponse(os.path.join(HERE, "ui", "privacy.html"))
+
+
+class FeedbackReq(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/api/feedback")
+def feedback(r: FeedbackReq, request: Request):
+    with store.owner_guard(request.state.owner):
+        try: store.require_live_owner(request.state.owner)
+        except ValueError: return JSONResponse({"error": "Account no longer available."}, 401)
+        db.add_feedback(request.state.owner, r.message)
+    return {"ok": True}
+
+
+@app.get("/api/ops/feedback")
+def feedback_inbox(request: Request):
+    if not beta_security.ops_allowed(request): return JSONResponse({"error": "Unauthorized"}, 401)
+    with db._c() as c:
+        return [dict(r) for r in c.execute("SELECT id,message,created FROM feedback ORDER BY created DESC LIMIT 200")]
+
+
+@app.get("/api/jobs")
+def list_jobs(request: Request):
+    return [dict(job_id=j["job_id"], kind=j["kind"], prompt=j["prompt"], status=j["status"],
+                 created_at=j["created_at"]) for j in jobs.manager.owner_records(request.state.owner)]
+
+
+@app.get("/welcome")
+def welcome():
+    return FileResponse(os.path.join(HERE, "ui", "welcome.html"), headers={"Cache-Control": "no-store"})
+
 @app.get("/app")
-def workspace_app():
+def workspace_app(request: Request):
+    # Browser workspace access follows account creation and onboarding. API guest
+    # access remains available to existing integrations.
+    if not request.query_params.get("embed"):
+        from fastapi.responses import RedirectResponse
+        user = request.state.user
+        if not user or (beta_security.enabled() and not db.is_verified(user["id"])) or not db.public(user)["settings"].get("onboarding_complete"):
+            from urllib.parse import urlencode
+            query = urlencode({"question": request.query_params["question"][:4000]}) if request.query_params.get("question") else ""
+            return RedirectResponse("/welcome" + ("?" + query if query else ""), status_code=303)
     from fastapi.responses import HTMLResponse
-    html = open(os.path.join(HERE, "ui", "index.html"), encoding="utf-8").read()
+    with open(os.path.join(HERE, "ui", "index.html"), encoding="utf-8") as source: html = source.read()
     for f in ("app.js", "viz3d.js", "sim.js", "comm-sim.js", "app-theme.css"):   # version each asset by mtime so edits are never served stale
         html = html.replace(f'/static/{f}"', f'/static/{f}?v={int(os.path.getmtime(os.path.join(HERE, "ui", f)))}"')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
@@ -962,10 +1348,13 @@ async def email_inbound(request: Request):
 # ====================================================================== metrics and ops
 @app.get("/metrics")
 def metrics(request: Request):
-    tok = os.getenv("QRA_METRICS_TOKEN", "")
+    tok = "" if beta_security.enabled() else os.getenv("QRA_METRICS_TOKEN", "")
     if tok and not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + tok): return PlainTextResponse("unauthorized", 401)
     cap = router.capability(); extra = {"qra_engine_tier": {"hosted": 2, "local": 1, "offline": 0}[cap["tier"]], "qra_runs_saved": len(store.listing(1000))}
     bdir = os.path.join(os.path.dirname(db.PATH), "backups"); files = sorted(glob.glob(os.path.join(bdir, "app-*.db")))
+    job_counts, inflight = jobs.manager.metrics()
+    extra["qra_jobs_inflight"] = inflight
+    for status, count in job_counts.items(): extra["qra_jobs_" + status] = count
     extra["qra_backup_count"] = len(files); extra["qra_last_backup_age_seconds"] = int(time.time() - os.path.getmtime(files[-1])) if files else -1
     return PlainTextResponse(ops.METRICS.render(extra), media_type="text/plain; version=0.0.4")
 @app.get("/api/ops/backups")
@@ -973,6 +1362,7 @@ def backups(): return dict(backups=ops.list_backups(os.path.join(os.path.dirname
 
 
 # ====================================================================== MCP, notes export, QKD theory, calibration import
+_mcp_slots = threading.BoundedSemaphore(4)
 @app.post("/mcp")
 async def mcp_http(request: Request):
     """Streamable-HTTP MCP endpoint. Off until QRA_MCP_TOKEN is set; bearer-authenticated; browsers are refused unless their Origin is allow-listed (DNS-rebinding guard)."""
@@ -983,9 +1373,19 @@ async def mcp_http(request: Request):
     if origin and origin not in [o.strip() for o in os.getenv("QRA_MCP_ALLOWED_ORIGINS", "").split(",") if o.strip()]: return JSONResponse({"error": "origin not allowed"}, 403)
     ip = request.client.host if request.client else "?"
     if _limited(ip, "mcp", int(os.getenv("QRA_MCP_RATE", "60"))): return JSONResponse({"error": "rate limit"}, 429)
-    body = await request.body()
-    if len(body) > 2_000_000: return JSONResponse({"error": "body too large"}, 413)
-    status, resp = await __import__("asyncio").get_running_loop().run_in_executor(None, mcp_server.handle_payload, body)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 2_000_000: return JSONResponse({"error": "body too large"}, 413)
+        body.extend(chunk)
+    if not _mcp_slots.acquire(blocking=False): return JSONResponse({"error": "MCP server busy"}, 429, headers={"Retry-After": "10"})
+    # Release in the worker, not on client disconnect: work may still be running.
+    def execute():
+        try: return mcp_server.handle_payload(bytes(body))
+        finally: _mcp_slots.release()
+    try: future = __import__("asyncio").get_running_loop().run_in_executor(None, execute)
+    except RuntimeError:
+        _mcp_slots.release(); return JSONResponse({"error": "MCP executor unavailable"}, 503)
+    status, resp = await __import__("asyncio").shield(future)
     return JSONResponse(resp, status) if resp is not None else Response(status_code=status)
 @app.get("/mcp")
 def mcp_get(): return JSONResponse({"error": "use POST with a JSON-RPC body"}, 405, headers={"Allow": "POST"})

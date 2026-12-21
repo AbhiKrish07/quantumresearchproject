@@ -21,3 +21,7 @@ With no keys it falls back to local Ollama models if installed.
 
 ## Layout
 agent.py (research supervisor and subagents) | circuit_agent.py | reproduce.py | experiments.py | sim.py | algorithms.py | backends.py | llm.py (engine router, cache, streaming) | tools.py (retrieval) | server.py | ui/ | train/ | tests/
+
+### Public beta
+
+Public-beta protections are opt-in. See [deployment and release gate](docs/PUBLIC_BETA.md) and [local validation evidence](docs/BETA_LOCAL_EVIDENCE.md) before enabling registration.

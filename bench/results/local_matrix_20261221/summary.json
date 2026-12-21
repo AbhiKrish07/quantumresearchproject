@@ -1,0 +1,80 @@
+[
+  {
+    "model": "gemma3:4b",
+    "task": "circuit",
+    "n": 18,
+    "counts": {
+      "wrong": 12,
+      "ok": 5,
+      "bad_json": 1
+    },
+    "accuracy": 0.278,
+    "median_seconds": 32.99
+  },
+  {
+    "model": "gemma3:4b",
+    "task": "exp",
+    "n": 1,
+    "counts": {
+      "wrong": 1
+    },
+    "accuracy": 0.0,
+    "median_seconds": 37.52
+  },
+  {
+    "model": "gemma3:4b",
+    "task": "spec",
+    "n": 11,
+    "counts": {
+      "error": 7,
+      "ok": 4
+    },
+    "accuracy": 0.364,
+    "median_seconds": 37.71
+  },
+  {
+    "model": "qwen2.5:7b",
+    "task": "circuit",
+    "n": 63,
+    "counts": {
+      "ok": 38,
+      "wrong": 23,
+      "bad_json": 2
+    },
+    "accuracy": 0.603,
+    "median_seconds": 7.08
+  },
+  {
+    "model": "qwen2.5:7b",
+    "task": "exp",
+    "n": 7,
+    "counts": {
+      "wrong": 1,
+      "ok": 6
+    },
+    "accuracy": 0.857,
+    "median_seconds": 3.63
+  },
+  {
+    "model": "qwen2.5:7b",
+    "task": "planner",
+    "n": 20,
+    "counts": {
+      "ok": 19,
+      "invalid": 1
+    },
+    "accuracy": 0.95,
+    "median_seconds": 12.56
+  },
+  {
+    "model": "qwen2.5:7b",
+    "task": "spec",
+    "n": 63,
+    "counts": {
+      "ok": 54,
+      "wrong": 9
+    },
+    "accuracy": 0.857,
+    "median_seconds": 16.11
+  }
+]

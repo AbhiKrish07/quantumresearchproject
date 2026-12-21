@@ -346,11 +346,11 @@ def enrich_rows_fulltext(rows, answer, max_papers=12, per_paper=10, budget=40):
     return out + rows[max_papers:], n_full
 
 
-def passages(paper, query, k=3, maxlen=900):
+def passages(paper, query, k=3, maxlen=900, timeout=14):
     """Verbatim body paragraphs of an arXiv paper most relevant to the query (BM25): the writer reads theorems and scaling statements, not only the abstract."""
     aid = arxiv_id_of(paper)
     if not aid: return []
-    ps = fulltext_paragraphs(aid)
+    ps = fulltext_paragraphs(aid, timeout=timeout)
     if not ps: return []
     sc = bm25_scores(query, ps); idx = sorted(range(len(ps)), key=lambda i: -sc[i])[:k]
     return [ps[i][:maxlen] for i in sorted(idx) if sc[i] > 0]

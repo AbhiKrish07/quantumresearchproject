@@ -84,14 +84,14 @@ class JobManager:
             _, jid = terminal.pop(0)
             self._delete_locked(jid)
 
-    def create(self, kind: str, prompt: str, owner: Optional[str], runner) -> Dict[str, Any]:
+    def create(self, kind: str, prompt: str, owner: Optional[str], runner, options=None) -> Dict[str, Any]:
         jid = uuid.uuid4().hex
         job = {
             "job_id": jid, "kind": kind, "prompt": prompt, "owner": owner,
             "status": "queued", "current_phase": "plan", "events": [],
             "result": None, "error": None, "created_at": time.time(),
             "started_at": None, "completed_at": None, "cancel_requested": False,
-            "cancel_event": threading.Event(), "runner": runner,
+            "cancel_event": threading.Event(), "runner": runner, "options": options or {},
         }
         with self._lock:
             self._prune_locked(time.time())
@@ -122,6 +122,8 @@ class JobManager:
         try:
             with self._lock: self._save_locked(job)
             def is_cancelled():
+                if time.time() - job["started_at"] > float(os.getenv("QRA_JOB_DEADLINE_SECONDS", "180")):
+                    raise TimeoutError("Agent execution deadline exceeded")
                 return job["cancel_event"].is_set()
             def push(raw):
                 if is_cancelled():
@@ -171,6 +173,7 @@ class JobManager:
     def public(self, jid: str, owner: Optional[str] = None) -> Optional[Dict[str, Any]]:
         j = self.get(jid, owner)
         if not j: return None
+        j.pop("options", None)
         return j
 
     def events(self, jid, owner, after=0):
@@ -180,6 +183,36 @@ class JobManager:
             return {"job_id": jid, "status": job["status"], "events": copy.deepcopy(job["events"][after:]),
                     "next_cursor": len(job["events"]), "error": job["error"],
                     "result": copy.deepcopy(job["result"]) if job["status"] == "completed" and after >= len(job["events"]) else None}
+
+    def metrics(self):
+        with self._lock:
+            counts = {s: 0 for s in ("queued", "running", "completed", "failed", "cancelled")}
+            for job in self._jobs.values():
+                status = job.get("status")
+                if status in counts: counts[status] += 1
+            return counts, len(self._inflight)
+
+    def owner_active(self, owner):
+        with self._lock:
+            return owner in self._inflight.values()
+
+    def owner_records(self, owner):
+        with self._lock:
+            return [self._snapshot(j) for j in self._jobs.values() if j.get("owner") == owner]
+
+    def recent(self, owner, limit=20):
+        with self._lock:
+            rows = sorted((j for j in self._jobs.values() if j.get("owner") == owner),
+                          key=lambda j: j["created_at"], reverse=True)[:limit]
+            keys = ("job_id", "kind", "prompt", "status", "created_at", "current_phase")
+            return [{k: j.get(k) for k in keys} for j in rows]
+
+    def delete_owner(self, owner):
+        with self._lock:
+            if owner in self._inflight.values():
+                raise JobQueueFull("Wait for active jobs to finish before deleting your account.")
+            for jid in [k for k, j in self._jobs.items() if j.get("owner") == owner]:
+                self._delete_locked(jid)
 
     def cancel(self, jid: str, owner: Optional[str] = None) -> Optional[Dict[str, Any]]:
         with self._lock:

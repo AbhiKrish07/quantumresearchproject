@@ -72,7 +72,7 @@ class Chain(unittest.TestCase):
         try: self.assertFalse(llm.Local("bundled").available())
         finally: os.environ.pop("QRA_LOCAL")
 
-@unittest.skipUnless(local_llm.status()["ready"], "bundled model not installed")
+@unittest.skipUnless(os.getenv("QRA_LOCAL", "1") != "0" and local_llm.status()["ready"], "bundled model disabled or not installed")
 class Bundled(unittest.TestCase):
     def test_router_and_planner_sanitised(self):
         r = json.loads(local_llm.complete(agent.ROUTER_SYS, "QUESTION: Compare VQE vs QAOA")); self.assertEqual(r["workflow"], "compare"); self.assertNotIn("short assumption", json.dumps(r))
@@ -89,5 +89,22 @@ def tearDownModule():
     try:
         import server; server._hits.clear()
     except Exception: pass
+
+
+class LocalLLMOptIn(unittest.TestCase):
+    """Local LLMs take 25-100 s per call on CPU and stalled research runs; they are opt-in, the deterministic engine is the default."""
+    def test_local_models_are_not_in_chains_by_default(self):
+        import llm
+        from unittest.mock import patch
+        class Fake:
+            def __init__(self, n): self.name = n; self.remote = False
+            def available(self): return True
+            def __str__(self): return self.name + ":x"
+        with patch.dict(os.environ, {"QRA_LOCAL_LLM": "0"}), patch.object(llm, "make", side_effect=lambda spec: Fake(spec.split(":")[0])):
+            r = llm.Router(overrides={"writer": ["ollama:a", "mlx:b", "local:c"]})
+            self.assertEqual([str(p) for p in r.chain("writer")][:-1], [])
+        with patch.dict(os.environ, {"QRA_LOCAL_LLM": "1"}), patch.object(llm, "make", side_effect=lambda spec: Fake(spec.split(":")[0])):
+            r = llm.Router(overrides={"writer": ["ollama:a"]})
+            self.assertEqual(len([p for p in r.chain("writer") if p.name == "ollama"]), 1)
 
 if __name__ == "__main__": unittest.main()

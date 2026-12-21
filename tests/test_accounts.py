@@ -19,7 +19,7 @@ class T(unittest.TestCase):
             with self.assertRaises(ValueError): db.login(email, "wrongpass99")
             tok = db.new_session(db.login(email, "password123")); self.assertEqual(db.user_for(tok)["id"], uid)
             cid = f"t{os.getpid()}x"; db.save_conv(f"u:{uid}", cid, "hello", {"turns": []}); self.assertEqual(db.list_convs(f"u:{uid}")[0]["title"], "hello"); self.assertIsNone(db.get_conv("u:999999", cid)); db.del_conv(f"u:{uid}", cid)
-        finally: db.delete_user(uid) if hasattr(db, "delete_user") else None
+        finally: db.delete_user(uid, "password123")
 class ShareRename(unittest.TestCase):
     def test_share_roundtrip_and_consistency(self):
         import store, lab

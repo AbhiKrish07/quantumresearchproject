@@ -8,10 +8,18 @@ from agent import _json
 from verify import check
 def judge(r, out):
     j = _json(out, None); m = r["meta"]
-    if j is None: return "bad_json"
-    if r["task"] == "circuit": return "ok" if check(m, j)["correct"] else "wrong"
-    if r["task"] == "spec": return "ok" if j.get("experiment") == m["experiment"] and (m["experiment"] is None or (j.get("claim") or {}).get("type") == m["claim"]["type"]) else "wrong"
-    return "ok" if j.get("kind") == m["kind"] and all(str((j.get("params") or {}).get(k)) == str(v) for k, v in m["params"].items()) else "wrong"
+    if not isinstance(j, dict): return "bad_json"
+    try:
+        if r["task"] == "circuit": return "ok" if check(m, j)["correct"] else "wrong"
+        if r["task"] == "spec":
+            claim = j.get("claim")
+            return "ok" if j.get("experiment") == m["experiment"] and (m["experiment"] is None or
+                isinstance(claim, dict) and claim.get("type") == m["claim"]["type"]) else "wrong"
+        params = j.get("params")
+        return "ok" if j.get("kind") == m["kind"] and isinstance(params, dict) and all(str(params.get(k)) == str(v) for k, v in m["params"].items()) else "wrong"
+    except (AttributeError, KeyError, TypeError, ValueError, IndexError, ArithmeticError):
+        return "wrong"
+
 ERR = []
 def run(spec, N=40):
     p = llm.make(spec); rows = [json.loads(l) for l in open(os.path.join(os.path.dirname(HERE), "train", "data", "eval.jsonl"))][:N]

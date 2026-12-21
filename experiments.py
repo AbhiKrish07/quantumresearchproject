@@ -158,7 +158,7 @@ def mps_baseline(qubits=12, depths=(1, 2, 4, 6, 8), chis=(2, 4, 8, 16, 32), seed
 
 RUN = dict(mps_baseline=mps_baseline, trainability_depth=trainability_depth, grover_vs_classical=grover_vs_classical, state_memory=state_memory, simulation_cost=simulation_cost, grover_curve=grover_curve, barren_plateau=barren_plateau, vqe=vqe, noise_sweep=noise_sweep)
 
-def run(kind, params=None):
+def validate(kind, params=None):
     if kind not in RUN: raise ValueError(f"unknown experiment '{kind}'. choose from {list(RUN)}")
     p = _p(kind, params)
     ranges = {"n": (1, 8), "layers": (1, 10), "samples": (4, 100), "steps": (1, 120), "trials": (1, 2000), "nmin": (2, 20), "nmax": (2, 60 if kind == "state_memory" else 20 if kind == "simulation_cost" else 8)}
@@ -169,8 +169,20 @@ def run(kind, params=None):
     if "cost" in p and p["cost"] not in ("local", "global"): raise ValueError("cost must be local or global")
     if "g" in p and (type(p["g"]) not in (int, float) or not math.isfinite(p["g"]) or abs(p["g"]) > 10): raise ValueError("g must be finite and between -10 and 10")
     if "marked" in p and (not isinstance(p["marked"], str) or not 1 <= len(p["marked"]) <= 8 or set(p["marked"]) - {"0", "1"}): raise ValueError("marked must be a binary string of 1..8 bits")
+    if "depths" in p:
+        max_depth = 8 if kind == "trainability_depth" else 12
+        if not isinstance(p["depths"], (list, tuple)) or not 1 <= len(p["depths"]) <= 8 or any(type(d) is not int or not 1 <= d <= max_depth for d in p["depths"]): raise ValueError("invalid depth sweep")
+    if "chis" in p and (not isinstance(p["chis"], (list, tuple)) or not 1 <= len(p["chis"]) <= 6 or any(type(c) is not int or not 1 <= c <= 64 for c in p["chis"])): raise ValueError("invalid bond dimensions")
+    if "qubits" in p and (type(p["qubits"]) is not int or not 4 <= p["qubits"] <= 14): raise ValueError("invalid MPS qubit count")
+    if "seed" in p and (type(p["seed"]) is not int or not 0 <= p["seed"] <= 2**32-1): raise ValueError("invalid seed")
+    if kind == "trainability_depth" and (not 2 <= p["n"] <= 6 or p["samples"] > 64): raise ValueError("trainability budget exceeded")
     if kind == "simulation_cost" and p["nmin"] >= p["nmax"]: raise ValueError("nmin must be less than nmax")
     if kind == "vqe" and p["n"] * p["layers"] * p["steps"] > 3000: raise ValueError("VQE budget exceeded: n × layers × steps must be at most 3000")
+    return p
+
+
+def run(kind, params=None):
+    p = validate(kind, params)
     out = RUN[kind](**p); out.update(kind=kind, params=p)
     out.setdefault("seed", {"barren_plateau": 1, "vqe": 3, "noise_sweep": 5, "grover_vs_classical": 11, "simulation_cost": 5, "mps_baseline": 7}.get(kind))
     return out

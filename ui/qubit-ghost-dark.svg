@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Qubit ghost companion">
+  <defs>
+    <linearGradient id="rim" x1="18" y1="98" x2="102" y2="18" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b7f34b"/>
+      <stop offset=".48" stop-color="#72e6a7"/>
+      <stop offset=".78" stop-color="#75ddec"/>
+      <stop offset="1" stop-color="#bd78f4"/>
+    </linearGradient>
+    <linearGradient id="body" x1="34" y1="17" x2="81" y2="105" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#202629"/>
+      <stop offset="1" stop-color="#101615"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="34" y1="23" x2="73" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="2" y="3" width="116" height="116" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#27353a" flood-opacity=".2"/>
+    </filter>
+  </defs>
+  <path d="M60 10c-25.2 0-42 19-42 45v22c0 11 10 16 20 8 7 12 17 13 25 3 9 11 20 10 28-1 11 7 23 2 23-10V55c0-26-17-45-44-45H60Z" fill="none" stroke="url(#rim)" stroke-width="8" stroke-linejoin="round" filter="url(#shadow)"/>
+  <path d="M60 15c-22.7 0-37 16.8-37 40v22c0 7 6 9 12 4l4-3 2 4c5 9 11 10 17 3l4-5 4 5c6 7 13 6 19-2l3-4 4 3c7 5 14 3 14-5V55c0-23-14-40-39-40H60Z" fill="url(#body)" stroke="#263238" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M38 27c7-6 15-8 24-8" fill="none" stroke="url(#shine)" stroke-linecap="round" stroke-width="4"/>
+  <ellipse cx="48" cy="52" rx="6.2" ry="9" fill="#f4fff0"/>
+  <ellipse cx="73" cy="52" rx="6.2" ry="9" fill="#f4fff0"/>
+  <circle cx="46" cy="49" r="1.7" fill="#202629" opacity=".75"/>
+  <circle cx="71" cy="49" r="1.7" fill="#202629" opacity=".75"/>
+</svg>

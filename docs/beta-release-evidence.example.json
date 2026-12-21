@@ -1,0 +1,62 @@
+{
+  "security_review": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "deployed_https_auth": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "smtp_delivery": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "backup_restore": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "rollback": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "alert_delivery": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "deployment_load": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "live_provider_consent": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "privacy_review": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "browser_accessibility": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "expert_research_review": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  },
+  "live_provider_reliability": {
+    "status": "pending",
+    "evidence": "",
+    "reviewer": ""
+  }
+}

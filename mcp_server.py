@@ -4,7 +4,7 @@ Implements MCP (JSON-RPC 2.0) directly, so it has no SDK dependency and runs on 
 Transports: stdio (`python mcp_server.py`, for local clients) and Streamable HTTP at POST /mcp (mounted by server.py; needs QRA_MCP_TOKEN).
 Tool errors are returned as results with isError=true, never as protocol crashes; inputs are validated and bounded."""
 from __future__ import annotations
-import json, os, sys
+import json, os, sys, math
 from typing import Any, Callable
 
 SUPPORTED = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -25,7 +25,8 @@ def _clip(obj) -> str:
     return t if len(t) <= MAX_TEXT else t[:MAX_TEXT] + f"\n... [truncated {len(t) - MAX_TEXT} characters]"
 def _num(a, k, default, lo, hi, integer=False):
     v = a.get(k, default)
-    if isinstance(v, bool) or not isinstance(v, (int, float)): raise ToolError(f"{k} must be a number")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v): raise ToolError(f"{k} must be a finite number")
+    if integer and not float(v).is_integer(): raise ToolError(f"{k} must be an integer")
     if not lo <= v <= hi: raise ToolError(f"{k} must be between {lo} and {hi}")
     return int(v) if integer else float(v)
 def _circuit(a):
@@ -116,7 +117,7 @@ def handle(msg: Any) -> dict | None:
         return {"jsonrpc": "2.0", "id": i, "result": {"tools": [{"name": n, "description": d, "inputSchema": s, "annotations": {"readOnlyHint": True, "idempotentHint": idem, "openWorldHint": n in ("citations_verify", "research_ask")}} for n, (d, s, _, idem) in TOOLS.items()]}}
     if m == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
-        if name not in TOOLS: return _err(i, -32602, f"unknown tool '{name}'")
+        if not isinstance(name, str) or name not in TOOLS: return _err(i, -32602, "unknown tool")
         if not isinstance(args, dict): return _err(i, -32602, "arguments must be an object")
         extra = set(args) - set(TOOLS[name][1]["properties"])
         try:

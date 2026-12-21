@@ -11,14 +11,22 @@ def init_sentry():
     if not dsn: return False
     try:
         import sentry_sdk
-        sentry_sdk.init(dsn=dsn, traces_sample_rate=float(os.getenv("SENTRY_TRACES", "0")), send_default_pii=False, release=os.getenv("RAILWAY_GIT_COMMIT_SHA", "dev")[:12],
+        import beta_security
+        sentry_sdk.init(dsn=dsn, traces_sample_rate=0 if beta_security.enabled() else float(os.getenv("SENTRY_TRACES", "0")), send_default_pii=False,
+                        include_local_variables=False, max_request_body_size="never", release=os.getenv("RAILWAY_GIT_COMMIT_SHA", "dev")[:12],
                         environment=os.getenv("RAILWAY_ENVIRONMENT_NAME", "production"), before_send=_scrub)
         return True
     except Exception as e: log.warning("sentry not started: %s", e); return False
 def _scrub(event, hint):
     """Never ship user questions, keys or cookies to the error tracker."""
     req = event.get("request") or {}
-    for k in ("cookies", "data", "query_string", "headers"): req.pop(k, None)
+    for k in ("cookies", "data", "query_string", "headers", "env"): req.pop(k, None)
+    if "url" in req: req["url"] = req["url"].split("?")[0].split("#")[0]
+    for k in ("breadcrumbs", "extra", "message", "logentry", "user"): event.pop(k, None)
+    for exc in (event.get("exception") or {}).get("values", []):
+        exc.pop("value", None)
+        for frame in (exc.get("stacktrace") or {}).get("frames", []):
+            frame.pop("vars", None)
     return event
 
 # ------------------------------------------------------------------ metrics

@@ -1,25 +1,37 @@
 """Run library: persists every run, supports listing, side-by-side comparison, and notebook export with seeds/versions."""
-import os, io, json, time, platform, sys, glob, tempfile, threading, uuid, hashlib, subprocess
+import os, io, json, time, platform, sys, glob, tempfile, threading, uuid, hashlib, subprocess, weakref
 import numpy as np
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
 _SHARE_LOCK = threading.RLock()
+_ENV_LOCK = threading.Lock()
+_STATIC_ENV = None
+
+def _runtime_versions():
+    """Collect process-level versions once; metadata scans and git spawning are not thread-friendly."""
+    global _STATIC_ENV
+    with _ENV_LOCK:
+        if _STATIC_ENV is None:
+            import importlib.metadata
+            packages = {}
+            for name in ("qiskit", "qiskit-aer", "fastapi", "numpy", "pypdf", "httpx", "pydantic"):
+                try: packages[name] = importlib.metadata.version(name)
+                except importlib.metadata.PackageNotFoundError: pass
+            revision = os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("SOURCE_VERSION")
+            if not revision:
+                try: revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(os.path.abspath(__file__)), stderr=subprocess.DEVNULL, text=True, timeout=1).strip()
+                except Exception: revision = None
+            _STATIC_ENV = (packages, revision)
+        return dict(_STATIC_ENV[0]), _STATIC_ENV[1]
 
 def _environment():
-    import importlib.metadata
-    packages = {}
-    for name in ("qiskit", "qiskit-aer", "fastapi", "numpy", "pypdf"):
-        try: packages[name] = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError: pass
+    packages, revision = _runtime_versions()
     here = os.path.dirname(os.path.abspath(__file__))
     code_sha256 = {}
-    for filename in ("sim.py", "algorithms.py", "experiments.py", "circuit_agent.py", "lab.py", "backends.py"):
+    for filename in ("sim.py", "algorithms.py", "experiments.py", "circuit_agent.py", "lab.py", "backends.py",
+                     "agent.py", "planning.py", "tools.py", "llm.py", "review.py", "mathcheck.py"):
         try:
             with open(os.path.join(here, filename), "rb") as source: code_sha256[filename] = hashlib.sha256(source.read()).hexdigest()
         except OSError: pass
-    revision = os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("SOURCE_VERSION")
-    if not revision:
-        try: revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=here, stderr=subprocess.DEVNULL, text=True, timeout=1).strip()
-        except Exception: revision = None
     return dict(python=sys.version.split()[0], numpy=np.__version__, platform=platform.platform(), packages=packages,
                 application_revision=revision, code_sha256=code_sha256)
 
@@ -47,13 +59,41 @@ def _atomic_json(path, data):
         if temporary is not None and os.path.exists(temporary):
             os.unlink(temporary)
 
+_OWNER_LOCKS = weakref.WeakValueDictionary()
+_OWNER_LOCKS_MUTEX = threading.Lock()
+
+
+def owner_guard(owner):
+    with _OWNER_LOCKS_MUTEX:
+        lock = _OWNER_LOCKS.get(str(owner))
+        if lock is None:
+            lock = threading.RLock()
+            _OWNER_LOCKS[str(owner)] = lock
+        return lock
+
+
+def require_live_owner(owner):
+    import beta_security
+    if beta_security.enabled() and str(owner).startswith("u:"):
+        import db
+        if not db.user_exists(int(str(owner)[2:])): raise ValueError("Account was deleted.")
+
+
 def save(kind, title, payload, owner="local"):
+    with owner_guard(owner):
+        require_live_owner(owner)
+        return _save(kind, title, payload, owner)
+
+
+def _save(kind, title, payload, owner="local"):
     created = time.time()
     rid = f"{int(created * 1000)}-{uuid.uuid4().hex}-{kind}"
     if os.path.basename(rid) != rid:
         raise ValueError("kind must not contain path separators")
     stable_payload = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-    execution_keys = ("circuit", "params", "shots", "noise", "readout", "noise_mode", "sampling", "seed", "backend", "hardware", "transpilation")
+    execution_keys = ("circuit", "params", "shots", "noise", "readout", "noise_mode", "sampling", "seed", "backend",
+                      "hardware", "transpilation", "question", "mode", "workflow", "models", "plan",
+                      "experiments", "sources")
     execution_config = {key: payload[key] for key in execution_keys if key in payload}
     _atomic_json(os.path.join(ROOT, rid + ".json"),
                  dict(id=rid, kind=kind, title=title, created=created, owner=str(owner), payload=payload,
@@ -81,6 +121,18 @@ def compare(ids, owner=None):
     for r in runs:
         p = r["payload"]; m = {}
         if r["kind"] == "experiment": m = dict(p.get("params", {}), summary=p.get("summary"), final=(p["series"][0]["y"][-1] if p.get("series") and p["series"][0].get("y") else None))
+        elif r["kind"] == "research":
+            experiments = p.get("experiments") or []
+            m = {"experiment count": len(experiments)}
+            counts = {}
+            for exp in experiments:
+                kind = exp.get("kind", "experiment")
+                counts[kind] = counts.get(kind, 0) + 1
+                prefix = f"{kind} {counts[kind]}"
+                m[prefix + " parameters"] = exp.get("params", {})
+                for key, value in (exp.get("summary") or {}).items():
+                    if isinstance(value, (int, float)) and not isinstance(value, bool):
+                        m[prefix + " " + key] = value
         elif r["kind"] == "reproduce": m = dict(verdict=p.get("verdict"), claim=(p.get("spec") or {}).get("claim"), measured=p.get("measured"))
         elif r["kind"] == "circuit": m = dict(gates=len(p.get("circuit", {}).get("gates", [])), depth=p.get("stats", {}).get("depth"), cx=p.get("stats", {}).get("cx"))
         elif r["kind"] == "optimize": m = dict(before_cx=p["before"]["cx"], after_cx=p["after"]["cx"], equivalent=p["equivalent"])
@@ -279,3 +331,25 @@ def share_html(r):
 <style>body{{font:16px/1.65 -apple-system,Inter,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#17181c}}small{{color:#767988}}h1{{font-size:24px}}li{{margin:4px 0}}.b{{background:#f4f4f7;border-radius:10px;padding:10px 14px;font-size:13px;color:#555}}</style>
 <h1>{html.escape(r['title'])}</h1><p class=b>Shared from Qubit Research, read-only. {'Citations verified.' if p.get('verified') else 'Citations not fully verified.' if 'verified' in p else ''} Simulation results come from a classical simulator, not quantum hardware.</p>
 <div>{_md_html(body)}</div>{('<h2>Sources</h2><ul>' + srcs + '</ul>') if srcs else ''}{('<h2>Computed checks</h2><ul>' + chk + '</ul>') if chk else ''}"""
+
+
+def delete_owner(owner):
+    """Remove only persisted run artifacts belonging to this owner."""
+    removed = 0
+    with _SHARE_LOCK:
+        shares = _read_json(SHARES, {})
+        owned_ids = {r["id"] for r in listing(limit=10**9, owner=owner)}
+        if shares: _atomic_json(SHARES, {t: r for t, r in shares.items() if r not in owned_ids})
+    for item in listing(limit=10**9, owner=owner):
+        path = os.path.join(ROOT, item["id"] + ".json")
+        try: os.remove(path); removed += 1
+        except FileNotFoundError: pass
+    return removed
+
+
+def expire_owner(owner, cutoff):
+    for item in listing(limit=10**9, owner=owner):
+        if item["created"] < cutoff:
+            unshare(item["id"], owner)
+            try: os.remove(os.path.join(ROOT, item["id"] + ".json"))
+            except FileNotFoundError: pass

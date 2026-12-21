@@ -1,0 +1,12 @@
+{
+  "scope": "Synthetic deterministic routing and schema validation only",
+  "python": "3.9.6",
+  "route_cases": 20,
+  "plan_cases": 12,
+  "passed": 32,
+  "failures": [],
+  "route_median_microseconds": 3.81,
+  "limitations": [
+    "No live model quality, external retrieval, or hardware validation"
+  ]
+}
