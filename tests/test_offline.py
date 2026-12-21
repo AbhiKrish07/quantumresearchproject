@@ -84,4 +84,10 @@ class Health(unittest.TestCase):
         import server
         j = TestClient(server.app).get("/api/health").json(); self.assertIn("tier", j["capability"]); self.assertNotIn("qwen", json.dumps(j).lower())
 
+def tearDownModule():
+    """The app's per-IP rate limiter is process-global: leave it clean so later test modules are not throttled by this one's requests."""
+    try:
+        import server; server._hits.clear()
+    except Exception: pass
+
 if __name__ == "__main__": unittest.main()

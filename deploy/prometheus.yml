@@ -1,0 +1,9 @@
+# Scrape Qubit Research. Set the target to your Railway domain (https) or localhost:8000 (http).
+global: { scrape_interval: 30s, evaluation_interval: 30s }
+rule_files: [ /etc/prometheus/alerts.yml ]
+scrape_configs:
+  - job_name: qubit-research
+    metrics_path: /metrics
+    scheme: https                      # use http for a local run
+    authorization: { type: Bearer, credentials_file: /etc/prometheus/metrics_token }   # file containing QRA_METRICS_TOKEN (omit if the token is unset)
+    static_configs: [ { targets: [ "your-app.up.railway.app" ] } ]

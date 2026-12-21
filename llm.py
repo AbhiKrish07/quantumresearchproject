@@ -214,6 +214,42 @@ class Mock(Provider):
         if "VERIFIER" in system: return json.dumps({"supported": True, "issues": []})
         return "(mock model) Retrieval worked but no real LLM is configured. Set GEMINI_API_KEY / GROQ_API_KEY or start Ollama."
 
+class OpenAICompat(Provider):
+    """Any OpenAI-compatible chat endpoint: vLLM, LM Studio, llama.cpp server, OpenRouter, Together, Azure-style gateways, a self-hosted model.
+    Configure QRA_OPENAI_BASE_URL (e.g. http://gpu-box:8000/v1) and QRA_OPENAI_API_KEY (optional for local servers); spec "openai:<model>".
+    A loopback / private-network base URL counts as local (no hosted-provider consent needed); anything else is treated as a remote provider."""
+    name, closed = "openai", False
+    @staticmethod
+    def base():
+        b = os.getenv("QRA_OPENAI_BASE_URL", "").strip().rstrip("/")
+        if b and not b.startswith(("http://", "https://")): return ""
+        return b
+    @property
+    def remote(self):
+        import ipaddress, urllib.parse
+        host = urllib.parse.urlparse(self.base()).hostname or ""
+        if host in ("localhost", "host.docker.internal") or host.endswith(".internal") or host.endswith(".local"): return False
+        try: ip = ipaddress.ip_address(host); return not (ip.is_loopback or ip.is_private)
+        except ValueError: return True
+    def configured(self): return super().configured() and bool(self.base())
+    def available(self): return self.configured()
+    def _headers(self):
+        k = os.getenv("QRA_OPENAI_API_KEY", "").strip(); return {"Authorization": "Bearer " + k} if k else {}
+    def chat(self, system, user, max_tokens=2000, temperature=0.2):
+        j = _post(self.base() + "/chat/completions", self._headers(), {"model": self.model, "max_tokens": max_tokens, "temperature": temperature,
+                  "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}, key=str(self))
+        try: return j["choices"][0]["message"].get("content") or ""
+        except Exception: raise LLMError(f"openai-compatible bad response: {str(j)[:160]}")
+    def stream(self, system, user, max_tokens=2000, temperature=0.2):
+        with httpx.stream("POST", self.base() + "/chat/completions", headers=self._headers(), timeout=180,
+                          json={"model": self.model, "stream": True, "max_tokens": max_tokens, "temperature": temperature,
+                                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}) as r:
+            if r.status_code == 429: raise RateLimited("openai-compatible stream 429", _retry_after(r))
+            if r.status_code >= 400: raise LLMError(f"openai-compatible stream {r.status_code}")
+            for d in _sse_lines(r):
+                try: yield json.loads(d)["choices"][0]["delta"].get("content") or ""
+                except Exception: pass
+
 class Local(Provider):
     """Bundled small open-weight model run in-process (llama.cpp). Short structured roles only, unless QRA_LOCAL_WRITER=1."""
     name = "local"
@@ -234,7 +270,7 @@ class Offline(Provider):
     def chat(self, system, user, max_tokens=2000, temperature=0.2):
         import offline; return offline.ENGINE.handle(system, user)
 
-PROVIDERS = {"gemini": Gemini, "anthropic": Anthropic, "groq": Groq, "ollama": Ollama, "mlx": MLX, "local": Local, "offline": Offline, "mock": Mock}
+PROVIDERS = {"gemini": Gemini, "anthropic": Anthropic, "groq": Groq, "ollama": Ollama, "mlx": MLX, "openai": OpenAICompat, "local": Local, "offline": Offline, "mock": Mock}
 
 # Chosen from bench/engines.json + bench/eval_cloud.json. Groq free tier = 8k tokens/min PER MODEL, so roles are spread across
 # models (independent budgets) and Gemini is a separate pool; local models are the last resort.
@@ -268,6 +304,9 @@ def make(spec):
 
 def _default_chain(specs):
     specs = list(specs)
+    om = os.getenv("QRA_OPENAI_MODEL", "").strip()
+    if om and os.getenv("QRA_OPENAI_BASE_URL", "").strip():
+        idx = next((i for i, x in enumerate(specs) if x.startswith(("local:", "ollama:", "mlx:"))), len(specs)); specs.insert(idx, "openai:" + om)
     model = os.getenv("ANTHROPIC_MODEL", "").strip()
     if model:
         index = next((i for i, s in enumerate(specs) if s.startswith(("ollama:", "mlx:"))), len(specs))
@@ -358,8 +397,8 @@ class Router:
         # Cloud availability means credentials present, not verified service health.
         available = configured and p.available() and COOL.get(str(p), 0) <= time.time()
         return dict(family=p.family, configured=configured, available=available,
-                    open_weight=p.name in ("groq", "ollama", "mlx", "local", "offline"), proprietary=p.closed,
-                    availability_check="configuration" if p.name in ("gemini", "groq", "anthropic") else "local")
+                    open_weight=p.name in ("groq", "ollama", "mlx", "local", "offline", "openai"), proprietary=p.closed,
+                    availability_check="configuration" if p.name in ("gemini", "groq", "anthropic", "openai") else "local")
     def capability(self):
         """Which tier answers right now: 'hosted' (a key is set), 'local' (bundled model), or 'offline' (grounded built-in engine). No model names."""
         hosted = any(p.available() and p.remote for c in self.chains.values() for p in c)

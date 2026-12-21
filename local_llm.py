@@ -40,8 +40,8 @@ def _load():
         if _llm["m"] is not None: return _llm["m"]
         p = model_path()
         if not p: raise RuntimeError("no GGUF model file found in models/ (run scripts/fetch_model.py)")
-        from llama_cpp import Llama
-        try: _llm["m"] = Llama(model_path=p, n_ctx=int(os.getenv("QRA_LOCAL_CTX", "4096")), n_threads=int(os.getenv("QRA_LOCAL_THREADS", str(max(2, (os.cpu_count() or 4))))), verbose=False)
+        from llama_cpp import Llama      # threads are capped at 4: spin-waiting beyond the physical cores slows llama.cpp badly on a shared host
+        try: _llm["m"] = Llama(model_path=p, n_ctx=int(os.getenv("QRA_LOCAL_CTX", "4096")), n_threads=int(os.getenv("QRA_LOCAL_THREADS", str(min(4, max(2, (os.cpu_count() or 4) // 2))))), verbose=False)
         except Exception as e: _llm["err"] = str(e)[:200]; raise
         _llm["path"] = p; return _llm["m"]
 

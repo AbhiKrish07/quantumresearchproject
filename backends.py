@@ -43,7 +43,11 @@ _jobs = {}
 
 def run_local(c, shots): return dict(counts=sim.run_shots(c, shots), backend="local", real=False)
 def run_emulated(c, shots, profile="emulated_superconducting"):
-    P = PROFILES[profile]; t = sim.transpile_linear(c)
+    """`profile` is a built-in name or a validated calibration dict from noise_import.parse()."""
+    if isinstance(profile, dict):
+        import noise_import; P = noise_import.validate(profile)
+    else: P = PROFILES[profile]
+    t = sim.transpile_linear(c)
     return dict(counts=sim.run_shots(t, shots, noise=P["p1"], noise2=P["p2"], readout=P["readout"]), backend="emulated", real=False, profile=P, transpiled_stats=sim.stats(t), note=P["note"])
 
 def _submit(dev, sampler, c, shots):

@@ -1,7 +1,7 @@
 """uvicorn server:app --port 8000   (open http://localhost:8000)"""
 import json, os, re, uuid, queue, threading, glob, io
 from fastapi import FastAPI, UploadFile, File, Form, Query
-from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import StreamingResponse, FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import List, Optional, Literal
@@ -16,6 +16,7 @@ from reproduce import run_reproduce
 import optimizer, store, tasks, concepts, db, llm
 import jobs
 import citations, circuit_import, qkd_export, integrations, ops
+import mcp_server, qkd_theory, notes_export, noise_import
 
 import time, logging, collections, hmac, secrets, hashlib
 from fastapi import Request
@@ -688,7 +689,7 @@ def communication_reproduce(r: CommunicationReq):
 def reproduce(request: Request, target: str): return sse(stream_fn(run_reproduce, target, router, owner=request.state.owner, allow_remote=request.state.provider_consent), "Reproduce: " + target, request.state.owner)
 
 class HwReq(BaseModel):
-    circuit: dict; backend: str = "emulated"; shots: int = 1024; confirm: bool = False
+    circuit: dict; backend: str = "emulated"; shots: int = 1024; confirm: bool = False; noise_profile: Optional[dict] = None
 @app.get("/api/hardware")
 def hw_list(): return backends.available()
 @app.post("/api/hardware/run")
@@ -696,7 +697,9 @@ def hw_run(r: HwReq):
     errs = sim.validate(r.circuit)
     if errs: return JSONResponse({"errors": errs}, 400)
     if r.backend == "local": return backends.run_local(r.circuit, r.shots)
-    if r.backend == "emulated": return backends.run_emulated(r.circuit, r.shots)
+    if r.backend == "emulated":
+        try: return backends.run_emulated(r.circuit, r.shots, r.noise_profile) if r.noise_profile else backends.run_emulated(r.circuit, r.shots)
+        except ValueError as e: return JSONResponse({"error": str(e)[:200]}, 400)
     if r.backend == "iqm":
         if not r.confirm: return JSONResponse({"error": "Real hardware submits your circuit to IQM Garnet through IQM Resonance under your account and uses your credits. Resend with confirm=true."}, 400)
         if not next(b for b in backends.available() if b["id"] == "iqm")["ok"]: return JSONResponse({"error": "IQM backend not configured (IQM_API_KEY and qiskit-iqm)."}, 400)
@@ -962,6 +965,74 @@ def metrics(request: Request):
     tok = os.getenv("QRA_METRICS_TOKEN", "")
     if tok and not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + tok): return PlainTextResponse("unauthorized", 401)
     cap = router.capability(); extra = {"qra_engine_tier": {"hosted": 2, "local": 1, "offline": 0}[cap["tier"]], "qra_runs_saved": len(store.listing(1000))}
+    bdir = os.path.join(os.path.dirname(db.PATH), "backups"); files = sorted(glob.glob(os.path.join(bdir, "app-*.db")))
+    extra["qra_backup_count"] = len(files); extra["qra_last_backup_age_seconds"] = int(time.time() - os.path.getmtime(files[-1])) if files else -1
     return PlainTextResponse(ops.METRICS.render(extra), media_type="text/plain; version=0.0.4")
 @app.get("/api/ops/backups")
 def backups(): return dict(backups=ops.list_backups(os.path.join(os.path.dirname(db.PATH), "backups")), every_hours=float(os.getenv("QRA_BACKUP_HOURS", "24")))
+
+
+# ====================================================================== MCP, notes export, QKD theory, calibration import
+@app.post("/mcp")
+async def mcp_http(request: Request):
+    """Streamable-HTTP MCP endpoint. Off until QRA_MCP_TOKEN is set; bearer-authenticated; browsers are refused unless their Origin is allow-listed (DNS-rebinding guard)."""
+    tok = os.getenv("QRA_MCP_TOKEN", "").strip()
+    if not tok: return JSONResponse({"error": "MCP endpoint is not enabled (set QRA_MCP_TOKEN)"}, 503)
+    if not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + tok): return JSONResponse({"error": "unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"})
+    origin = request.headers.get("origin")
+    if origin and origin not in [o.strip() for o in os.getenv("QRA_MCP_ALLOWED_ORIGINS", "").split(",") if o.strip()]: return JSONResponse({"error": "origin not allowed"}, 403)
+    ip = request.client.host if request.client else "?"
+    if _limited(ip, "mcp", int(os.getenv("QRA_MCP_RATE", "60"))): return JSONResponse({"error": "rate limit"}, 429)
+    body = await request.body()
+    if len(body) > 2_000_000: return JSONResponse({"error": "body too large"}, 413)
+    status, resp = await __import__("asyncio").get_running_loop().run_in_executor(None, mcp_server.handle_payload, body)
+    return JSONResponse(resp, status) if resp is not None else Response(status_code=status)
+@app.get("/mcp")
+def mcp_get(): return JSONResponse({"error": "use POST with a JSON-RPC body"}, 405, headers={"Allow": "POST"})
+
+class NotesReq(BaseModel):
+    run_id: Optional[str] = None; question: Optional[str] = None; answer: Optional[str] = None; sources: Optional[List[dict]] = None; takeaway: str = ""
+def _notes_input(r, request):
+    if r.run_id:
+        rec = store.get(r.run_id, request.state.owner)
+        if not rec: return None
+        evs = rec["payload"] if isinstance(rec["payload"], list) else [rec["payload"]]
+        fin = next((e for e in reversed(evs) if isinstance(e, dict) and e.get("answer")), None)
+        return (fin or {}).get("question") or rec.get("title", ""), (fin or {}).get("answer", ""), (fin or {}).get("sources", []), (fin or {}).get("takeaway", ""), (fin or {}).get("experiments", [])
+    return (r.question or "Untitled question", r.answer or "", r.sources or [], r.takeaway, []) if r.answer else None
+@app.post("/api/notes/export")
+def notes_export_route(r: NotesReq, request: Request):
+    from fastapi.responses import Response
+    x = _notes_input(r, request)
+    if not x: return JSONResponse({"error": "give a run_id you own, or question + answer (+ sources)"}, 400)
+    try: data = notes_export.zip_notes(notes_export.build_notes(*x))
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="qubit-research-notes.zip"'})
+@app.post("/api/notes/notion")
+def notes_notion_route(r: NotesReq, request: Request):
+    x = _notes_input(r, request)
+    if not x: return JSONResponse({"error": "give a run_id you own, or question + answer (+ sources)"}, 400)
+    q, ans, src, take, _ = x
+    try: return notes_export.notion_push(q, f"# {q}\n\n" + ans)
+    except PermissionError as e: return JSONResponse({"error": str(e)}, 503)
+    except (ValueError, RuntimeError) as e: return JSONResponse({"error": str(e)}, 400)
+    except Exception as e: return JSONResponse({"error": f"Notion request failed ({type(e).__name__})"}, 502)
+
+class TheoryReq(BaseModel):
+    max_km: float = Field(200, gt=0, le=1000); step_km: float = Field(10, gt=0, le=500); alpha_db_per_km: float = Field(0.2, ge=0, le=5); detector_eff: float = Field(0.2, gt=0, le=1)
+    dark_count: float = Field(1e-6, ge=0, le=0.1); misalignment: float = Field(0.01, ge=0, le=0.2); ec_efficiency: float = Field(1.16, ge=1, le=2)
+    observed_qber: Optional[float] = Field(None, ge=0, le=1); n_tested: int = Field(0, ge=0); noise: float = Field(0, ge=0, le=1); eve: float = Field(0, ge=0, le=1); model: str = Field("depolarizing", pattern="^(depolarizing|bitflip|dephasing)$")
+@app.post("/api/communication/theory")
+def qkd_theory_route(r: TheoryReq):
+    if r.observed_qber is not None:
+        if r.n_tested < 1: return JSONResponse({"error": "n_tested is required with observed_qber"}, 400)
+        return qkd_theory.check_against_theory(r.observed_qber, r.n_tested, r.noise, r.eve, r.model)
+    try: return qkd_theory.rate_vs_distance(r.max_km, r.step_km, alpha=r.alpha_db_per_km, detector_eff=r.detector_eff, dark=r.dark_count, misalignment=r.misalignment, f=r.ec_efficiency)
+    except ValueError as e: return JSONResponse({"error": str(e)}, 400)
+
+class CalibReq(BaseModel):
+    calibration: dict
+@app.post("/api/hardware/noise-profile")
+def noise_profile_route(r: CalibReq):
+    try: return noise_import.parse(r.calibration)
+    except ValueError as e: return JSONResponse({"error": str(e)[:200]}, 400)
