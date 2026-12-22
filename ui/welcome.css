@@ -7,3 +7,7 @@
   font-size:13px;font-weight:550;line-height:1.4;
 }
 .forgot-link:hover{color:var(--tx);text-decoration:underline;text-underline-offset:3px}
+#extra-back{display:block;width:100%;margin:12px 0 0;padding:10px 14px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--tx);font-weight:600;text-align:center}
+#extra-back:hover{background:var(--bg);border-color:var(--mut)}
+#extra-copy,#extra-error{color:var(--mut);overflow-wrap:anywhere}
+#extra-error:empty{display:none}

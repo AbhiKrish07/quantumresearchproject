@@ -158,8 +158,13 @@ def _send_auth_link(email, purpose):
     if not token: return
     link = beta_security.origin() + "/welcome#" + __import__("urllib.parse", fromlist=["urlencode"]).urlencode({purpose: token})
     def send():
-        try: integrations.send_email(email, "Qubit Research " + ("password reset" if purpose == "reset" else "email verification"), "Open this link to continue:\n" + link)
-        except Exception: log.warning("Authentication email delivery failed")
+        try:
+            integrations.send_email(email, "Qubit Research " + ("password reset" if purpose == "reset" else "email verification"), "Open this link to continue:\n" + link)
+            log.info("Authentication email accepted by SMTP (%s)", purpose)
+        except Exception as exc:
+            # SMTP acceptance is not proof of inbox delivery. Avoid logging addresses,
+            # tokens, credentials or server response text.
+            log.warning("Authentication email delivery failed (%s, %s)", purpose, type(exc).__name__)
     threading.Thread(target=send, daemon=True).start()
 
 

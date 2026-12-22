@@ -21,7 +21,7 @@ function extraScreen(kind){
  $('#extra-email-label').hidden=reset;$('#extra-pw-label').hidden=!reset;$('#extra-submit').textContent=reset?'Set password':resend||verify?'Resend link':'Send reset link';
  $('#extra-error').textContent='';$('#extra-email').required=!reset;$('#extra-pw').required=reset;
 }
-function verifyScreen(email){extraScreen('resend');$('#extra-title').textContent='Verify your email';$('#extra-copy').textContent='Check your inbox for the verification link.';$('#extra-email').value=email}
+function verifyScreen(email){extraScreen('resend');$('#extra-title').textContent='Verify your email';$('#extra-copy').textContent='Open the newest verification link in your inbox. You can request another link below.';$('#extra-email').value=email}
 $('#forgot').onclick=()=>extraScreen('forgot');
 $('#extra-back').onclick=()=>{location.assign('/welcome')};
 $('#extra-form').onsubmit=async e=>{e.preventDefault();const b=$('#extra-submit');b.disabled=true;try{
@@ -45,7 +45,7 @@ async function boot(){
    if(me.user){if(me.user.settings.onboarding_complete)enter();else setup()}
   }catch(err){
    $('#extra-title').textContent='Could not confirm email';
-   $('#extra-copy').textContent='The link may have expired or already been used. Sign in to request another link.';
+   $('#extra-copy').textContent='This link may have expired or already been used. Sign in to check your account, then request a new link if needed.';
    $('#extra-back').hidden=false;
   }
   return;
