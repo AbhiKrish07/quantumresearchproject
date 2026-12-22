@@ -1,0 +1,257 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;font-family:"Inter Display","Inter",-apple-system,"Helvetica Neue",sans-serif}
+#stage{position:relative;width:1080px;height:1920px;overflow:hidden;background:#000}
+canvas#gl{position:absolute;inset:0;width:1080px;height:1920px}
+.layer{position:absolute;inset:0;overflow:hidden}
+.a{position:absolute}
+.ghost{background:url(../../ui/qubit-ghost.svg) center/contain no-repeat}
+.tile{position:absolute;border-radius:40px;display:grid;place-items:center;font-size:48px;font-weight:700;color:#fff;letter-spacing:-.02em;text-align:center;white-space:pre}
+.pill{position:absolute;left:50%;top:50%;background:#0d0d10;color:#fff;height:136px;border-radius:70px;display:flex;align-items:center;gap:22px;padding:0 24px;white-space:nowrap;overflow:hidden;box-shadow:0 30px 70px rgba(30,25,70,.28)}
+.pill .av{width:92px;height:92px;flex:none;border-radius:50%;background-color:#fff;background-size:76%}
+.chip{display:inline-flex;align-items:center;border-radius:99px;padding:10px 24px;font-size:32px;font-weight:600;white-space:nowrap}
+.dk{background:#0d0d10;color:#fff;border-radius:54px;box-shadow:0 40px 90px rgba(30,25,70,.3)}
+.paper{position:absolute;background:#fff;border-radius:28px;box-shadow:0 30px 70px rgba(60,50,120,.2);padding:40px 46px;width:720px;color:#23222b}
+.paper h4{font-size:30px;margin-bottom:18px}.paper p{font-size:28px;line-height:1.55;color:#55535f}.paper mark{background:linear-gradient(#d9d5ff,#d9d5ff) no-repeat left/var(--w,0%) 100%;color:#1c1a2b}
+.paper small{display:block;margin-top:20px;font-size:23px;color:#8d8a99}
+.type{position:absolute;left:0;right:0;top:905px;text-align:center;color:#fff;font-size:76px;font-weight:500;letter-spacing:-.03em;white-space:pre}
+.type b{font-weight:500;background:#6a62cf;color:#d9d6ff;padding:0 .12em}
+.cap{position:absolute;left:0;right:0;text-align:center;font-weight:700;letter-spacing:-.035em}
+</style>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div class="layer" id="sky"><canvas id="skyc" width="1080" height="1920"></canvas><div class="a ghost" id="logo" style="left:340px;top:640px;width:400px;height:400px"></div><div class="cap" id="meet" style="top:1130px;font-size:100px;color:#fff;text-shadow:0 8px 40px rgba(50,50,130,.35)">Meet Qubit</div></div>
+  <div class="layer" id="cream" style="background:#f7f6ee">
+    <div class="layer" id="tiles"></div><div class="layer" id="quotes"></div><div class="layer" id="maths"></div><div class="layer" id="report"></div><div class="layer" id="pillL"></div>
+    <svg id="cur" width="70" height="70" viewBox="0 0 24 24" style="position:absolute"><path d="M4 2l16 9-7 1.6L9.6 20z" fill="#111" stroke="#fff" stroke-width="1.4"/></svg>
+  </div>
+  <div class="layer" id="hud"></div>
+  <div class="layer" id="end" style="background:#101013"><div class="type" id="line"></div>
+    <div class="a" id="mark" style="left:0;right:0;top:860px;display:flex;justify-content:center;align-items:center;gap:28px;color:#fff;font-size:96px;font-weight:700;letter-spacing:-.04em"><span class="ghost" style="width:140px;height:140px"></span>Qubit Research</div>
+    <div class="cap" id="beta" style="top:1070px;font-size:46px;color:#a9a3f0;font-weight:500">Now in invite-only beta</div></div>
+  <div class="layer" id="fade" style="background:#f7f6ee;pointer-events:none"></div>
+</div>
+<script type="importmap">{"imports":{"three":"../../ui/vendor/three/three.module.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+window.DUR = 46;
+const $ = id => document.getElementById(id);
+const clamp = (x,a=0,b=1) => Math.min(b,Math.max(a,x));
+const prog = (t,a,b) => clamp((t-a)/(b-a));
+const ease = x => x<.5 ? 4*x*x*x : 1-Math.pow(-2*x+2,3)/2;
+const out = x => 1-Math.pow(1-x,3);
+const spring = (t,hz=2.6,d=.6) => t<=0 ? 0 : 1-Math.exp(-d*2*Math.PI*hz*t)*Math.cos(2*Math.PI*hz*Math.sqrt(1-d*d)*t);
+const lerp = (a,b,k) => a+(b-a)*k;
+const mix3 = (a,b,k) => a.map((v,i) => lerp(v,b[i],k));
+let seed = 11; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
+const typed = (s,t,a,cps=30) => s.slice(0, Math.max(0, Math.floor((t-a)*cps)));
+const show = (id,v) => $(id).style.display = v ? "block" : "none";
+
+const renderer = new THREE.WebGLRenderer({canvas:$("gl"), antialias:true, preserveDrawingBuffer:true});
+renderer.setSize(1080,1920,false); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const loader = new THREE.TextureLoader(); const pending = [];
+const load = url => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = url; });
+const tex = url => { let done; pending.push(new Promise(r => done = r)); const t = loader.load(url, done); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+const names = ["c_report","c_evidence","c_sim","c_library","c_review","c_comm","c_trace"];
+const T = Object.fromEntries(names.map(n => [n, tex(`shots/${n}.jpg`)]));
+const IMG = Object.fromEntries(await Promise.all(["home","sreport","ssim","scomm"].map(async n => [n, await load(`shots/${n}.jpg`)])));
+const canvasTex = (w,h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return {c, g:c.getContext("2d"), t}; };
+function rr(g,x,y,w,h,r,fill){ g.beginPath(); g.roundRect(x,y,w,h,r); g.fillStyle = fill; g.fill(); }
+
+/* rounded slab: soft edges catch light like the reference's clay renders */
+function rounded(w,h,d,r){ r = Math.min(r, w/2-.001, h/2-.001); const s = new THREE.Shape(); const x = -w/2, y = -h/2;
+  s.moveTo(x+r,y); s.lineTo(x+w-r,y); s.quadraticCurveTo(x+w,y,x+w,y+r); s.lineTo(x+w,y+h-r); s.quadraticCurveTo(x+w,y+h,x+w-r,y+h); s.lineTo(x+r,y+h); s.quadraticCurveTo(x,y+h,x,y+h-r); s.lineTo(x,y+r); s.quadraticCurveTo(x,y,x+r,y);
+  const b = Math.min(.05, d*.3); const g = new THREE.ExtrudeGeometry(s,{depth:Math.max(.001,d-2*b), bevelEnabled:true, bevelThickness:b, bevelSize:b, bevelOffset:-b, bevelSegments:4, curveSegments:12}); g.translate(0,0,-(d-2*b)/2); return g; }
+const mat = (color,o={}) => new THREE.MeshStandardMaterial({color, roughness:.7, metalness:0, ...o});
+function mesh(geo,color,x,y,z,parent,o){ const m = new THREE.Mesh(geo,mat(color,o)); m.position.set(x,y,z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }
+const box = (w,h,d,c,x,y,z,p,r=.08) => mesh(rounded(w,h,d,r),c,x,y,z,p);
+const slab = (w,d,h,c,x,y,z,p,r=.1) => { const m = mesh(rounded(w,d,h,r),c,x,y,z,p); m.rotation.x = -Math.PI/2; return m; };
+const cyl = (rt,rb,h,c,x,y,z,p,seg=40) => mesh(new THREE.CylinderGeometry(rt,rb,h,seg),c,x,y,z,p);
+
+/* laptop: its screen is a canvas (sky wallpaper + app window, or a code editor) */
+const screen = canvasTex(1440,900), screen2 = canvasTex(1440,900);
+function laptop(parent, body, map){
+  const g = new THREE.Group(); parent.add(g);
+  slab(3.6,2.4,.12,body,0,.06,0,g,.16);
+  slab(3.3,1.3,.02,0x8d8c96,0,.125,-.28,g,.04);
+  for(let r=0;r<5;r++) for(let c=0;c<13;c++) slab(.21,.19,.03,0x26252d,-1.5+c*.25,.14,-.76+r*.235,g,.03);
+  slab(1.2,.62,.012,0xb4b3bd,0,.125,.75,g,.05);
+  const lid = new THREE.Group(); lid.position.set(0,.12,-1.2); lid.rotation.x = -.13; g.add(lid);
+  box(3.6,2.36,.08,body,0,1.18,0,lid,.14);
+  const bz = new THREE.Mesh(rounded(3.5,2.26,.01,.1), new THREE.MeshBasicMaterial({color:0x0c0c10})); bz.position.set(0,1.18,.043); lid.add(bz);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(3.38,2.11), new THREE.MeshBasicMaterial({map, toneMapped:false})); scr.position.set(0,1.18,.051); lid.add(scr);
+  return g;
+}
+function wallpaper(g, img){
+  const gr = g.createLinearGradient(0,0,0,900); gr.addColorStop(0,"#7f8ad8"); gr.addColorStop(1,"#cdd6f6"); g.fillStyle = gr; g.fillRect(0,0,1440,900);
+  g.filter = "blur(18px)"; g.fillStyle = "rgba(255,255,255,.92)"; for(const [x,y,r] of [[180,760,120],[320,800,150],[480,780,90],[1200,620,110],[1330,660,140],[1100,690,70]]){ g.beginPath(); g.arc(x,y,r,0,7); g.fill(); } g.filter = "none";
+  if(img){ g.shadowColor = "rgba(30,30,90,.35)"; g.shadowBlur = 40; rr(g,190,100,1060,690,22,"#fff"); g.shadowBlur = 0; g.save(); g.beginPath(); g.roundRect(190,134,1060,656,[0,0,22,22]); g.clip(); g.drawImage(img,190,134,1060,662); g.restore();
+    ["#ff5f57","#febc2e","#28c840"].forEach((c,i) => { g.fillStyle = c; g.beginPath(); g.arc(214+i*28,118,8,0,7); g.fill(); }); }
+  rr(g,470,836,500,50,18,"rgba(255,255,255,.6)"); ["#6a62cf","#3b9cff","#ff9f43","#28c840","#ff6b81","#333","#8e8cf0","#f7c948","#4fd1c5","#999"].forEach((c,i) => rr(g,486+i*47,844,34,34,9,c));
+}
+
+/* ---------- desk ---------- */
+const desk = new THREE.Scene(); desk.background = new THREE.Color(0xd9d8de);
+desk.add(new THREE.HemisphereLight(0xffffff,0xb9b4dc,2.15));
+const sun = new THREE.DirectionalLight(0xfff2e6,1.7); sun.position.set(-6,8,6); sun.castShadow = true; sun.shadow.mapSize.set(4096,4096); Object.assign(sun.shadow.camera,{left:-10,right:10,top:10,bottom:-10}); sun.shadow.radius = 7; sun.shadow.bias = -.0004; desk.add(sun);
+for(let i=0;i<7;i++){ const s = new THREE.Mesh(new THREE.BoxGeometry(.5,11,.1), new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false})); s.position.set(-10+i*1.5,7,4.4); s.rotation.z = -.55; s.castShadow = true; desk.add(s); }
+box(24,14,.2,0xe4e3e6,0,3,-2.65,desk,.01);
+slab(15,5.2,.34,0xeeecf4,0,-.17,0,desk,.12);
+const P = 0x8880e6, P2 = 0xc3bef2, P3 = 0x6a62cf;
+laptop(desk, 0xd4d3da, screen.t);
+box(3.7,2.15,.14,P,-4.7,3.25,-2.45,desk,.12);
+for(let r=0;r<3;r++) for(let c=0;c<6;c++){ const h = cyl(.075,.075,.12,0x2d2b45,-6.2+c*.6,2.6+r*.64,-2.34,desk,20); h.rotation.x = Math.PI/2; }
+for(let i=0;i<9;i++) box(.035,2.4,.035,0x2c2b33,2.6+i*.45,3.2,-2.45,desk,.01);
+for(let i=0;i<6;i++) box(3.7,.035,.035,0x2c2b33,4.4,2.1+i*.45,-2.45,desk,.01);
+function note(text,bg,x,y,r){ const c = canvasTex(256,256); c.g.fillStyle = bg; c.g.fillRect(0,0,256,256); c.g.fillStyle = "#2a2838"; c.g.font = "600 40px -apple-system"; c.g.textAlign = "center"; text.split("\n").forEach((s,i,a) => c.g.fillText(s,128,128+(i-(a.length-1)/2)*50+14)); const m = new THREE.Mesh(new THREE.PlaneGeometry(.88,.88), mat(0xffffff,{map:c.t})); m.position.set(x,y,-2.32); m.rotation.z = r; m.castShadow = true; desk.add(m); box(.2,.24,.1,0x2c2b33,x,y+.46,-2.3,desk,.02); }
+note("read 40\npapers","#f2c6dc",3.25,3.45,.07); note("fix the\nnotebook","#f4e3a4",4.55,3.15,-.08); note("is it\nsecure?","#cbdcfa",5.75,3.6,.05);
+function cup(x,z,c,h=.8){ cyl(.34,.31,h,c,x,h/2,z,desk); for(let i=0;i<5;i++){ const px = x-.16+i*.08, pz = z+(i%2)*.09; const s = cyl(.038,.038,1.15,[0xf3f2f7,P3,0xf3f2f7,0xd9a67a,P][i],px,h+.28,pz,desk,12); s.rotation.z = (i-2)*.09; const tip = cyl(.04,.04,.24,P3,px-(i-2)*.055,h+.92,pz,desk,12); tip.rotation.z = (i-2)*.09; } }
+cup(-3.35,-.65,P2); box(.8,.55,.8,P2,-4.35,.28,.15,desk,.1); box(.62,.85,.62,P2,-2.7,.43,.05,desk,.09);
+cyl(.58,.38,.82,P,3.15,.41,-.25,desk,8);
+for(let i=0;i<22;i++){ const l = new THREE.Mesh(new THREE.SphereGeometry(.27,20,12), mat(i%3?0x9cc3a0:0x7fae8a)); l.scale.set(1,.2,.4); const a = i*2.4, rad = .34-i*.011; l.position.set(3.15+Math.cos(a)*rad,.88+i*.024,-.25+Math.sin(a)*rad); l.rotation.set(0,-a,.45); l.castShadow = true; desk.add(l); }
+box(1.7,.17,1.2,P3,-5.35,.09,1.1,desk,.03); box(1.6,.17,1.15,0xf0eff6,-5.32,.26,1.1,desk,.03); box(1.55,.17,1.1,P2,-5.36,.43,1.08,desk,.03);
+for(const [x,z,r] of [[2.2,1.35,.3],[-2.35,1.55,-.2]]){ const c = box(.3,.32,.17,0x25242c,x,.17,z,desk,.04); c.rotation.y = r; }
+for(const [x,z,r] of [[-1.9,1.9,.5],[1.5,1.95,-.7],[-4,1.7,1.2]]){ const c = mesh(new THREE.TorusGeometry(.14,.022,10,28),P,x,.04,z,desk); c.rotation.set(-Math.PI/2,0,r); c.scale.set(1.8,1,1); }
+/* the little desk character: a clay Qubit */
+const pal = new THREE.Group(); desk.add(pal);
+{ const body = mesh(new THREE.CapsuleGeometry(.46,.42,10,32),0xbcb6f4,0,.62,0,pal);
+  for(let i=0;i<5;i++){ const a = i/5*Math.PI*2; mesh(new THREE.SphereGeometry(.19,20,14),0xbcb6f4,Math.cos(a)*.27,.2,Math.sin(a)*.27,pal); }
+  for(const x of [-.16,.16]) mesh(new THREE.SphereGeometry(.058,16,12),0x1d1b2b,x,.78,.45,pal);
+  const smile = mesh(new THREE.TorusGeometry(.085,.017,8,20,Math.PI),0x1d1b2b,0,.66,.46,pal); smile.rotation.z = Math.PI; }
+pal.position.set(4.55,0,.55); pal.rotation.y = -.45;
+
+/* windows that burst out of the screen */
+function card(title, lines, dark){ const c = canvasTex(900,600), g = c.g; rr(g,0,0,900,600,30,dark?"#17161e":"#ffffff"); ["#ff5f57","#febc2e","#28c840"].forEach((x,i) => { g.fillStyle = x; g.beginPath(); g.arc(40+i*34,40,11,0,7); g.fill(); }); g.fillStyle = dark?"#9a98a8":"#77748a"; g.font = "500 30px ui-monospace,Menlo"; g.fillText(title,160,50);
+  g.font = "34px ui-monospace,Menlo"; lines.forEach(([s,col],i) => { g.fillStyle = col || (dark?"#d8d6e4":"#2b2938"); g.fillText(s,44,130+i*56); }); return c.t; }
+const extra = {
+  term: card("notebook.ipynb",[["$ python vqe.py"],["Traceback (most recent call last):","#ff7b72"],["  File \"vqe.py\", line 12"],["ModuleNotFoundError:","#ff7b72"],["  No module named 'qiskit.algorithms'","#ff7b72"],["$ pip install ..."],["ERROR: resolution impossible","#ff7b72"]],true),
+  tabs: card("40 tabs",[["arXiv:quant-ph/0605041"],["arXiv:1803.11173"],["BB84 security proof.pdf"],["Stack Exchange: QBER?"],["Barren plateaus (2018).pdf"],["docs.quantum / transpile"],["Untitled notes (7)"]]),
+  cite: card("notes.md",[["Where did I read this?","#b4459a"],["\"...error rate of 25%...\""],["paper #3? paper #5?"],[""],["TODO: check the maths","#6a62cf"],["TODO: rerun simulation","#6a62cf"]]),
+};
+const cardDefs = [["c_trace",1.25,-2.75,2.0,1.0,.24,3.55],[extra.tabs,1.9,-1.55,2.85,.35,.12,3.95],["c_report",2.3,1.95,2.45,.65,-.17,4.3],[extra.term,2.0,.25,1.15,1.85,-.03,4.75],["c_evidence",1.9,2.85,1.25,1.45,-.26,5.15],["c_library",2.2,-1.2,1.15,1.95,.12,5.55],[extra.cite,1.7,.85,3.15,.9,-.1,5.9],["c_comm",1.6,-2.35,.95,1.7,.22,6.2],["c_review",2.4,-.15,2.25,1.35,.02,6.5],["c_sim",2.2,1.75,1.55,2.3,-.14,6.8]];
+const cards = cardDefs.map(([n,w,x,y,z,ry,at]) => { const map = typeof n==="string" ? T[n] : n; const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({map,toneMapped:false,transparent:true,opacity:.97})); const back = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({color:0x9b96c9})); back.position.z = -.008; back.scale.set(1.016,1.024,1); m.castShadow = true; g.add(back,m); desk.add(g); return {g,m,w,x,y,z,ry,at}; });
+
+/* ---------- dark studio ---------- */
+const dark = new THREE.Scene();
+{ const c = canvasTex(16,512); const gr = c.g.createLinearGradient(0,0,0,512); [[0,"#08080b"],[.36,"#111019"],[.60,"#575189"],[.67,"#8d86c4"],[.70,"#2a2835"],[1,"#0c0c10"]].forEach(s => gr.addColorStop(...s)); c.g.fillStyle = gr; c.g.fillRect(0,0,16,512); dark.background = c.t; }
+dark.add(new THREE.HemisphereLight(0xcfcbff,0x0b0b10,1.25));
+const rim = new THREE.DirectionalLight(0xa79dff,2.6); rim.position.set(4,3,-3); dark.add(rim);
+const fill = new THREE.DirectionalLight(0xffffff,.55); fill.position.set(-3,4,5); dark.add(fill);
+laptop(dark, 0x34333d, screen2.t);
+
+const code = [["from qiskit import QuantumCircuit","k"],["from qiskit_aer import AerSimulator",  "k"],[""],["def bb84_round(bit, basis, eve=True):","f"],["    qc = QuantumCircuit(1, 1)"],["    if bit:  qc.x(0)"],["    if basis == 'X':  qc.h(0)"],["    if eve:","k"],["        eve_measure(qc)          # intercept","c"],["        qc.reset(0); resend(qc)  # and resend","c"],["    if bob_basis == 'X':  qc.h(0)"],["    qc.measure(0, 0)"],["    return qc","k"],[""],["sim = AerSimulator()"],["qber = run_sifted(sim, shots=4096)","f"],["print(f\"QBER = {qber:.1%}\")"]];
+const COL = {k:"#c49bff", f:"#8fb6ff", c:"#77748c"};
+function editor(g, t, a){
+  g.fillStyle = "#111016"; g.fillRect(0,0,1440,900); g.fillStyle = "#19181f"; g.fillRect(0,0,300,900); g.fillStyle = "#19181f"; g.fillRect(300,0,1140,60);
+  g.font = "600 22px -apple-system"; g.fillStyle = "#7d7a8e"; g.fillText("EXPLORER",26,44);
+  g.font = "24px ui-monospace,Menlo"; ["bb84-lab","  circuit.py","  eve.py","  qber.py","  report.md","  results.json"].forEach((s,i) => { if(i===1) rr(g,12,80+i*44-6,276,38,8,"#2b2938"); g.fillStyle = "#c9c7d6"; g.fillText(s,24,100+i*44); });
+  g.fillStyle = "#c9c7d6"; g.fillText("circuit.py",340,38);
+  let left = Math.max(0,(t-a)*190); g.font = "29px ui-monospace,Menlo";
+  code.forEach(([s,k],i) => { g.fillStyle = "#565368"; g.fillText(String(i+1).padStart(2),330,112+i*45); const n = Math.min(s.length, Math.floor(left)); if(n>0 || (left>=0&&s.length===0)){ g.fillStyle = COL[k]||"#e6e4f2"; g.fillText(s.slice(0,n),400,112+i*45); } if(left>0 && left<s.length){ g.fillStyle = "#a79dff"; g.fillRect(400+g.measureText(s.slice(0,n)).width,86+i*45,13,34); } left -= s.length+1; });
+}
+
+const cam = new THREE.PerspectiveCamera(56,9/16,.1,100);
+const look = (p,q) => { cam.position.set(...p); cam.lookAt(...q); };
+
+/* ---------- sky ---------- */
+const sky = $("skyc").getContext("2d");
+const clouds = canvasTex(2400,1080).c; { const g = clouds.getContext("2d"); for(const [cx,cy,n,s] of [[1850,900,120,105],[150,1080,90,100],[2250,700,40,70],[90,90,18,40]]) for(let i=0;i<n;i++){ const x = cx+(rnd()-.5)*s*5, y = cy+(rnd()-.5)*s*1.5-rnd()*s*.7, r = s*(.22+rnd()*.55); const rg = g.createRadialGradient(x,y-r*.3,0,x,y,r); rg.addColorStop(0,"rgba(255,255,255,.93)"); rg.addColorStop(.68,"rgba(241,240,255,.62)"); rg.addColorStop(1,"rgba(230,232,255,0)"); g.fillStyle = rg; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); } }
+function drawSky(t){ const g = sky.createLinearGradient(0,0,0,1920); g.addColorStop(0,"#7b83cf"); g.addColorStop(.55,"#9aa6e2"); g.addColorStop(1,"#cbd5f5"); sky.fillStyle = g; sky.fillRect(0,0,1080,1920); const k = 1+(t-8.4)*.018; sky.filter = "blur(9px)"; sky.drawImage(clouds, -1150-(t-8.4)*34, 840-(k-1)*540, 2400*k, 1080*k); sky.drawImage(clouds, -40-(t-8.4)*20, -40, 1500*k, 675*k); sky.filter = "none"; }
+
+/* ---------- cream: tiles, pill, quotes, maths, report ---------- */
+const tileDefs = [["arXiv",60,270,460,250],["OpenAlex",560,270,460,250],["Semantic\nScholar",60,550,560,250],["Crossref",660,550,360,250],["your PDFs",60,830,440,250],["Qiskit",540,830,480,250],["IBM Quantum",60,1110,600,250],["IQM",700,1110,320,250],["AWS Braket",60,1390,560,250],["Zotero",660,1390,360,250]];
+const greys = ["#a2a1a9","#8d8c95","#b9b8c0","#c6c5cc","#98979f","#98979f","#a2a1a9","#b1b0b8","#8d8c95","#c6c5cc"];
+const tiles = tileDefs.map(([s,x,y,w,h],i) => { const d = document.createElement("div"); d.className = "tile"; d.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`; d.textContent = s; d.style.background = greys[i]; if(y===830) d.style.paddingBottom = "130px"; $("tiles").appendChild(d); return d; });
+const lit = {0:[13.1,"#b8755a"],1:[13.85,"#6a62cf"],2:[14.6,"#4f7fc4"]};
+$("pillL").innerHTML = `<div class="pill" id="pill"><span class="av ghost"></span><span class="chip" style="background:#6a62cf;font-size:40px">Qubit</span><b style="font-size:42px" id="verb"></b><span style="font-size:40px;color:#b9b7c6" id="what"></span></div>`;
+$("quotes").innerHTML = [["Source 1 · passage","BB84 quantum key distribution derives its security from a physical guarantee that ","any eavesdropper disturbs the channel"," in a statistically detectable way.",70,440,-3],["Source 2 · passage","Though the BB84 protocol has provable security over a noiseless quantum channel, ","the security is not proven over current noisy technology.","",290,860,3],["Source 3 · passage","A critical parameter determining the reliability and security of BB84 is the ","Quantum Bit Error Rate","." ,120,1300,-1.5]].map(([h,a,m,b,x,y,r]) => `<div class="paper" style="left:${x}px;top:${y}px" data-r="${r}"><h4>${h}</h4><p>${a}<mark>${m}</mark>${b}</p><small>quote checked against the source text</small></div>`).join("");
+const papers = [...$("quotes").children];
+const steps = [["Eve picks the wrong basis","1/2"],["then Bob gets the wrong bit","× 1/2"],["so the error rate is","= 25%"]];
+$("maths").innerHTML = `<div class="a dk" id="mbox" style="left:-60px;top:630px;width:1200px;height:660px;padding:64px 80px"><div style="display:flex;align-items:center;gap:22px;margin-bottom:44px"><span class="ghost" style="width:80px;height:80px;background-color:#fff;border-radius:50%;background-size:76%"></span><b style="font-size:44px">Why does an eavesdropper show up?</b></div>${steps.map(([a,b]) => `<div class="mstep" style="display:flex;justify-content:space-between;align-items:center;border-top:2px solid #262531;padding:34px 0;font-size:40px;color:#cfcdda"><span>${a}</span><b style="font-family:ui-monospace,Menlo;font-size:62px;color:#b7b0ff">${b}</b></div>`).join("")}</div>`;
+const msteps = [...document.querySelectorAll(".mstep")];
+$("report").innerHTML = `<div class="a dk" id="rbox" style="left:-40px;top:660px;width:1160px;padding:60px 66px"><div style="display:flex;align-items:center;gap:24px"><span class="ghost" style="width:96px;height:96px;background-color:#fff;border-radius:50%;background-size:76%"></span><b style="font-size:54px">BB84 report</b><span style="margin-left:auto;color:#8f8d9e;font-size:36px">Finished</span></div><div style="display:flex;gap:18px;margin:46px 0 36px"><span class="chip rc" style="background:#173526;color:#8fe0b0">6 supported</span><span class="chip rc" style="background:#3a2f16;color:#f0c96a">2 partly</span><span class="chip rc" style="background:#272631;color:#cfcdda">0 contradicted</span><span class="chip rc" style="background:#332450;color:#c9b8ff">7 not covered</span></div><div style="font-size:38px;color:#e5e3ee">It checks its own claims, and says what it could not support.</div><div style="margin-top:40px;background:#23222c;border-radius:99px;padding:28px 40px;font-size:34px;color:#8f8d9e">Ask a follow-up</div></div>`;
+const rchips = [...document.querySelectorAll(".rc")];
+/* eavesdropper overlay on the dark set */
+$("hud").innerHTML = `<div class="a" id="eve" style="left:-180px;top:520px;width:1440px;height:860px;border-radius:44px;background:rgba(16,15,22,.93);box-shadow:0 40px 100px rgba(0,0,0,.6);color:#fff"><div class="a" style="left:70px;top:54px;font-size:46px;font-weight:700">Quantum channel · BB84</div><div class="a" style="right:70px;top:62px;font-size:28px;color:#8f8d9e">illustration</div><svg width="1440" height="860" id="chan" class="a"></svg><div class="cap" id="qv" style="top:545px;font-size:170px"></div><div class="cap" id="ql" style="top:745px;font-size:36px;font-weight:500;color:#a7a5b8"></div></div>`;
+function channel(t){
+  const eveIn = spring(t-28.8,2.2,.55), q = 25*ease(prog(t,29.2,31.2)); let s = `<line x1="190" y1="330" x2="1250" y2="330" stroke="#3a3850" stroke-width="6"/>`;
+  for(let i=0;i<9;i++){ const u = ((t*.42+i/9)%1); const x = 190+u*1060, hit = t>29 && u>.5 && i%2; s += `<circle cx="${x}" cy="330" r="17" fill="${hit?"#ff6f91":"#a79dff"}"/><circle cx="${x}" cy="330" r="34" fill="${hit?"#ff6f91":"#a79dff"}" opacity=".18"/>`; }
+  for(const [x,n,c] of [[150,"Alice","#6a62cf"],[1290,"Bob","#4f9fb8"]]) s += `<circle cx="${x}" cy="330" r="86" fill="${c}"/><text x="${x}" y="342" fill="#fff" font-size="36" font-weight="700" text-anchor="middle">${n}</text>`;
+  if(t>28.8) s += `<g transform="translate(720,330) scale(${eveIn})"><circle r="96" fill="#e0567a"/><text y="12" fill="#fff" font-size="38" font-weight="700" text-anchor="middle">Eve</text></g>`;
+  $("chan").innerHTML = s; $("qv").textContent = q.toFixed(q<1?0:1)+"%"; $("qv").style.color = q>11 ? "#ff6f91" : "#8fe0b0";
+  $("ql").textContent = q>11 ? "Error rate above the 11% limit · key rejected" : "Quantum bit error rate";
+}
+
+let pillKey = "";
+window.seek = t => {
+  const inDesk = t<8.6, inSky = t>=8.35 && t<10.55, inCream = (t>=10.15 && t<22.55) || (t>=32 && t<37.45), inDark = t>=22.35 && t<32.25, inEnd = t>=37.25;
+  show("sky",inSky); show("cream",inCream); show("hud",t>=26 && t<32.25); show("end",inEnd);
+  $("gl").style.display = inDesk||inDark ? "block" : "none";
+
+  if(inDesk){
+    screen.g.clearRect(0,0,1440,900); wallpaper(screen.g, IMG.home); screen.t.needsUpdate = true;
+    const a = ease(prog(t,0,3.6)), a2 = ease(prog(t,3.4,7.9)), b = Math.pow(prog(t,7.75,8.6),3);
+    let p = mix3([-1.7,3.5,13.2],[-.1,2.3,8.5],a), q = mix3([-.2,1.6,-.7],[0,1.45,-.5],a);
+    p = mix3(p,[.35,2.45,9.9],a2); q = mix3(q,[0,1.8,-.3],a2);
+    p = mix3(p,[0,1.5,.55],b); q = mix3(q,[0,1.3,-1.4],b); look(p,q);
+    pal.position.y = Math.abs(Math.sin(t*2.6))*.09*prog(t,4,4.5); pal.rotation.z = Math.sin(t*2.6)*.04;
+    for(const c of cards){ const k = spring(t-c.at,1.9,.66); c.g.visible = t>c.at; const img = c.m.material.map.image, h = c.w*img.height/img.width;
+      c.g.position.set(lerp(0,c.x*.52,k)*(1+b*.5), lerp(1.3,c.y*1.45-.25,k)+Math.sin(t*1.5+c.at*3)*.04, lerp(-1.1,c.z,k)+b*1.6); c.g.rotation.set(0,c.ry*k,(1-Math.min(1,k))*.12); const s = Math.max(.001,k); c.g.scale.set(c.w*s,h*s,1); }
+    renderer.render(desk,cam);
+  }
+  if(inSky){
+    drawSky(t); $("sky").style.opacity = prog(t,8.35,8.6);
+    const fall = spring(t-8.55,1.9,.5), grow = out(prog(t,8.55,9.25)), away = ease(prog(t,10.05,10.5));
+    $("logo").style.transform = `translate(0,${lerp(-330,0,fall)+Math.sin(t*3.4)*9-away*120}px) scale(${lerp(.05,1,grow)*(1-away*.8)}) rotate(${(1-out(prog(t,8.55,9.6)))*-220}deg)`;
+    const m = spring(t-9.0,2.2,.7); $("meet").style.opacity = clamp(m)*(1-away); $("meet").style.transform = `translateY(${(1-m)*50}px)`;
+  }
+  if(inCream){
+    const first = t<22.55;
+    $("cream").style.clipPath = first ? `circle(${ease(prog(t,10.15,10.6))*1750}px at 540px 840px)` : "none";
+    show("tiles", t<16.45); show("quotes", t>=16.2 && t<19.1); show("maths", t>=18.95 && t<22.55); show("report", t>=32);
+    tiles.forEach((d,i) => { const k = spring(t-10.3-i*.055,2.3,.62); const L = lit[i]; const on = L && t>=L[0]; d.style.background = on ? L[1] : greys[i];
+      d.style.transform = `scale(${k*(on?1+.09*Math.exp(-(t-L[0])*5):1)})`; d.style.opacity = 1-ease(prog(t,16.0,16.4)); });
+    $("tiles").style.transform = `scale(${lerp(1,1.1,prog(t,10.4,16.4))})`;
+    const pill = $("pill"); show("pillL", t>=10.5 && t<18.95);
+    const verb = t<11.75 ? "asked" : t<16.3 ? "searching" : "reading";
+    const what = t<11.75 ? typed("How does BB84 catch an eavesdropper?",t,10.75,42) : t<16.3 ? typed(t<13.1?"planning the work":t<13.85?"arXiv":t<14.6?"OpenAlex":"Semantic Scholar",t,t<13.1?11.8:t<13.85?13.1:t<14.6?13.85:14.6,34) : typed("the papers, keeping the quotes",t,16.35,36);
+    $("verb").textContent = t<10.7 ? "" : verb; $("what").textContent = what;
+    const up = ease(prog(t,16.2,16.75)); const w = lerp(150,1340,spring(t-10.6,2,.72));
+    pill.style.width = w+"px"; pill.style.transform = `translate(-50%,calc(-50% - ${up*660}px)) scale(${.76*spring(t-10.5,2.4,.6)*lerp(1,.78,up)*(1-ease(prog(t,18.75,18.95)))})`;
+    papers.forEach((d,i) => { const k = spring(t-16.45-i*.42,1.8,.68); d.style.opacity = clamp(k*1.4)*(1-prog(t,18.75,19.05)); d.style.transform = `translateY(${(1-k)*220}px) rotate(${d.dataset.r*k}deg) scale(${lerp(.8,1,k)})`; d.querySelector("mark").style.setProperty("--w", ease(prog(t,17.0+i*.42,17.6+i*.42))*100+"%"); });
+    $("mbox").style.transform = `scale(${.84*lerp(.3,1,spring(t-19.0,2,.66))*lerp(1,1.05,prog(t,19,22.4))})`; $("mbox").style.opacity = prog(t,19,19.15)*(1-prog(t,22.2,22.5)); $("mbox").style.filter = `blur(${prog(t,22,22.45)*18}px)`;
+    msteps.forEach((d,i) => { const k = spring(t-19.45-i*.72,2.1,.7); d.style.opacity = clamp(k); d.style.transform = `translateX(${(1-k)*80}px)`; });
+    $("rbox").style.transform = `scale(${.86*lerp(.3,1,spring(t-32.15,2,.64))*lerp(1,1.07,prog(t,32.2,37.3))})`; $("rbox").style.filter = `blur(${prog(t,36.95,37.35)*20}px)`; $("rbox").style.opacity = 1-prog(t,37.05,37.4);
+    rchips.forEach((d,i) => { const k = spring(t-[33.0,33.55,34.1,35.3][i],2.8,.55); d.style.transform = `scale(${k})`; });
+    const cur = $("cur"); cur.style.display = t>=10.5 && t<16.3 ? "block" : "none"; const cp = ease(prog(t,10.6,11.5)), cp2 = ease(prog(t,12.9,13.15)), cp3 = ease(prog(t,13.65,13.9)), cp4 = ease(prog(t,14.4,14.65));
+    let cx = lerp(1000,800,cp), cy = lerp(1750,1200,cp); [[cp2,300,420],[cp3,790,430],[cp4,370,700]].forEach(([k,x,y]) => { cx = lerp(cx,x,k); cy = lerp(cy,y,k); }); cur.style.left = cx+"px"; cur.style.top = cy+Math.sin(t*2)*8+"px";
+  }
+  if(inDark){
+    const g = screen2.g;
+    if(t<24.3) editor(g,t,22.45); else wallpaper(g, t<26.4 ? IMG.ssim : IMG.scomm);
+    screen2.t.needsUpdate = true;
+    if(t<23.5){ const k = out(prog(t,22.35,23.5)); look(mix3([1.6,2.9,10.5],[-1.9,2.1,6.6],k),[0,1.15,-.65]); }
+    else if(t<24.3){ const k = ease(prog(t,23.5,24.3)); look(mix3([-1.9,2.1,6.6],[-.25,1.45,2.9],k), mix3([0,1.15,-.65],[-.2,1.4,-1.3],k)); }
+    else if(t<26.4){ const k = ease(prog(t,24.3,26.4)); look(mix3([3.6,2.3,6.2],[.9,1.6,4.3],k),[0,1.25,-1.1]); }
+    else { const k = prog(t,26.4,32.2); look(mix3([-2.8,2.2,6.4],[2.2,1.9,5.8],k),[0,1.2,-.8]); }
+    renderer.render(dark,cam);
+  }
+  if(t>=26 && t<32.25){ const k = spring(t-26.15,1.9,.7); const e = $("eve"); e.style.transform = `translateY(${(1-k)*600}px) scale(${.72*lerp(.85,1,k)*(1-ease(prog(t,31.85,32.2))*.6)})`; e.style.opacity = clamp(k)*(1-prog(t,31.95,32.2)); channel(t); }
+  if(inEnd){
+    $("end").style.opacity = prog(t,37.25,37.45);
+    let html = "";
+    if(t<40.15){ const words = ["research.","simulate.","verify."], at = [37.5,38.25,39.0]; const i = t<at[1]?0:t<at[2]?1:2; html = words.slice(0,i+1).map((w,j) => j===i && t<39.7 ? `<b>${typed(w,t,at[j],26)||"\u200b"}</b>` : w).join(" "); }
+    else if(t<41.65){ const s = "all in one place"; const k = out(prog(t,40.2,40.95)); html = [...s].map((c,i) => c===" " ? " " : `<span style="display:inline-block;transform:translate(${(1-k)*Math.sin(i*7.3)*520}px,${(1-k)*Math.cos(i*4.1)*300}px);color:${k<.7&&i%5===0?"#8d85ee":"#fff"}">${c}</span>`).join(""); }
+    $("line").innerHTML = html;
+    const k = spring(t-41.75,1.9,.6); $("mark").style.opacity = prog(t,41.75,41.95); $("mark").style.transform = `scale(${lerp(.86,1,k)*lerp(1,1.06,prog(t,42,46))})`;
+    const b = spring(t-43.0,2,.7); $("beta").style.opacity = clamp(b); $("beta").style.transform = `translateY(${(1-b)*36}px)`;
+  }
+  $("fade").style.opacity = 1-prog(t,0,.5) + prog(t,45.3,46)*0; $("fade").style.display = t<.5 ? "block" : "none";
+};
+/* how many motion-blur samples a moment needs */
+const FAST = [[3.5,7.3,3],[7.75,9.3,5],[10.05,11.1,4],[13.0,13.3,3],[16.1,17.7,3],[18.9,19.5,3],[22.3,24.6,4],[26.1,26.7,4],[31.85,32.7,4],[36.95,37.5,3],[40.2,40.9,4],[41.75,42.1,3]];
+window.samples = t => { const f = FAST.find(([a,b]) => t>=a && t<b); return f ? f[2] : 1; };
+await Promise.all(pending); await document.fonts.ready; window.seek(0); window.ready = true;
+</script>

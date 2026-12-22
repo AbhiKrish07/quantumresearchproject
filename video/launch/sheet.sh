@@ -1,0 +1,1 @@
+python3 render.py probe "$@" && ffmpeg -loglevel error -y -pattern_type glob -i 'probe/*.jpg' -vf "scale=640:360,tile=3x4:padding=6:color=magenta" -frames:v 1 /private/tmp/claude-501/s/787621117944/scratchpad/sheet.jpg
