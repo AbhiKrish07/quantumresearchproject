@@ -9,10 +9,11 @@ $('#theme').onclick=()=>theme(document.documentElement.dataset.theme==='dark'?'l
 function setMode(m){mode=m;$('#forgot').hidden=m!=='login';$('#invite-label').hidden=m!=='signup'||!inviteRequired;$('#invite').required=m==='signup'&&inviteRequired;$('#name-label').hidden=m!=='signup';$('#password').autocomplete=m==='signup'?'new-password':'current-password';$('#submit').textContent=m==='signup'?'Create account':'Sign in';$('#error').textContent='';document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.mode===m))}
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 function setup(){ $('#auth').hidden=true;$('#onboard').hidden=false;$('#title').textContent='Make it yours';$('#subtitle').textContent='One quick step before your first investigation.'}
-async function check(){try{const me=await api('/api/me');inviteRequired=!!me.invite_required;setMode(mode);if(me.user){if(me.public_beta&&!me.user.email_verified){verifyScreen(me.user.email);return}if(me.user.settings.onboarding_complete)enter();else setup()}}catch(e){$('#error').textContent='Could not check your session. Please try again.'}}
+async function check(){try{const me=await api('/api/me');inviteRequired=!!me.invite_required;setMode(mode);$('[data-mode="signup"]').disabled=false;if(me.user){if(me.public_beta&&!me.user.email_verified){verifyScreen(me.user.email);return}if(me.user.settings.onboarding_complete)enter();else setup()}}catch(e){$('#error').textContent='Could not check your session. Reload to try again.'}}
 $('#auth-form').onsubmit=async e=>{e.preventDefault();const b=$('#submit');b.disabled=true;$('#error').textContent='';try{await api('/api/auth/'+mode,'POST',{email:$('#email').value,password:$('#password').value,name:$('#name').value,invite:$('#invite').value});const me=await api('/api/me');if(me.public_beta&&!me.user?.email_verified){verifyScreen(me.user.email);return}if(me.user?.settings?.onboarding_complete)enter();else setup()}catch(err){$('#error').textContent=err.message}finally{b.disabled=false}};
 $('#setup-form').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const m=new FormData(e.currentTarget).get('mode');await api('/api/me','PATCH',{settings:{onboarding_complete:1,mode:m}});try{const p=JSON.parse(localStorage.getItem('qr_pref')||'{}');p.agentMode=m==='agent';localStorage.setItem('qr_pref',JSON.stringify(p))}catch{}enter()}catch(err){$('#setup-error').textContent=err.message;b.disabled=false}};
 function extraScreen(kind){
+ $('#extra-form').hidden=false;$('#extra-back').hidden=false;
  extra=kind;$('#auth').hidden=true;$('#onboard').hidden=true;$('#auth-extra').hidden=false;$('#forgot').hidden=true;
  const reset=kind==='reset',verify=kind==='verify',resend=kind==='resend';
  $('#extra-title').textContent=reset?'Reset password':verify?'Verify your email':resend?'Resend verification':'Forgot password';
@@ -30,7 +31,25 @@ $('#extra-form').onsubmit=async e=>{e.preventDefault();const b=$('#extra-submit'
  }catch(err){$('#extra-error').textContent=err.message}finally{b.disabled=false}};
 async function boot(){
  const hash=new URLSearchParams(location.hash.slice(1)),verify=hash.get('verify');
- if(verify){history.replaceState(null,'','/welcome');try{await api('/api/auth/verify','POST',{token:verify})}catch(err){$('#error').textContent=err.message;return}}
+ if(verify){
+  $('#auth').hidden=true;$('#onboard').hidden=true;$('#auth-extra').hidden=false;
+  $('#extra-title').textContent='Confirming your email';
+  $('#extra-copy').textContent='Please wait while we verify your link.';
+  $('#extra-form').hidden=true;$('#extra-back').hidden=true;
+  try{
+   await api('/api/auth/verify','POST',{token:verify});
+   history.replaceState(null,'','/welcome');
+   $('#auth-extra').hidden=true;$('#auth').hidden=false;
+   $('#error').textContent='Email confirmed. Sign in to continue.';
+   const me=await api('/api/me');
+   if(me.user){if(me.user.settings.onboarding_complete)enter();else setup()}
+  }catch(err){
+   $('#extra-title').textContent='Could not confirm email';
+   $('#extra-copy').textContent='The link may have expired or already been used. Sign in to request another link.';
+   $('#extra-back').hidden=false;
+  }
+  return;
+ }
  if(hash.get('reset')){extraScreen('reset');return}
  await check();
 }
